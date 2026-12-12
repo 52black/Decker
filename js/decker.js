@@ -514,10 +514,11 @@ keycaps_force_enter=_=>{kc.shift=0,kc.lock=0,kc.alt=0,kc.comb=0,kc.on=1,ev.mu=ev
 keycaps_enter=_=>{if(!enable_touch||kc.on)return;keycaps_force_enter()}
 
 let msg={ // interpreter event messages
-	pending_halt:0,pending_view:0,pending_loop:0,next_view:0,overshoot:0,target_hot:null,
+	pending_halt:0,pending_view:0,pending_loop:0,next_view:0,overshoot:0,target_hot:null,request_hot:null,target_scroll:null,arg_scroll:0,target_pick:null,arg_pick:rect(),
 	target_click:null,target_drag:null,target_release:null,target_order:null,target_run:null,target_link:null,target_ccell:null,target_change:null,target_navigate:null,
-	arg_click:rect(),arg_drag:rect(),lastdrag:rect(),arg_release:rect(),arg_order:null,arg_run:null,arg_link:null,arg_ccell:null,arg_change:null,arg_navigate:null,
+	arg_click:rect(),imm_click:0,arg_drag:rect(),lastdrag:rect(),arg_release:rect(),arg_order:null,arg_run:null,arg_link:null,arg_ccell:null,arg_change:null,imm_change:0,arg_navigate:null,
 }
+ishot=target=>target?target==msg.target_hot:1
 let li={hist:[],vars:new Map(),scroll:0} // listener state
 let ob={sel:[],show_bounds:1,show_names:0,show_cursor:0,show_margins:0,show_guides:1,move:0,move_first:0,resize:0,resize_first:0,handle:-1,prev:rect(),orig:rect(),pending_pattern:0} // object editor state
 let sc={target:null,others:[],next:null, f:null,prev_mode:null,xray:0,status:''} // script editor state
@@ -618,23 +619,23 @@ widget_setup=_=>{
 	}wid.count=0,wid.scrolls=0,wid.ingrid=0,wid.infield=0
 }
 
-scrollbar=(r,n,line,page,scroll,visible,inverted)=>{
+scrollbar=(r,n,line,page,scroll,visible,inverted,hot)=>{
 	const addscroll=x=>scroll=clamp(0,scroll+x,n)
-	addscroll(0);const sz=ARROWS[0].size.x+2, fcol=!in_layer()?13:inverted?32:1, bcol=inverted?1:32
+	addscroll(0);const sz=ARROWS[0].size.x+2, fcol=!in_layer()?13:inverted?32:1, bcol=inverted?1:32, os=scroll
 	const b=rect(r.x+r.w-sz-2,r.y,sz+2,r.h), rr=rect(r.x+1,r.y,visible?r.w-b.w-1:r.w-2,r.h-2), pal=deck.patterns.pal.pix
-	let dragging_thumb=(wid.thumbid==wid.scrolls++)&&dover(b)
+	let dragging_thumb=(wid.thumbid==wid.scrolls++)&&dover(b)&&hot
 	if(visible){
 		draw_box(b,0,fcol)
 		arrow=(bb,base,dir)=>{
 			const a=n>0&&over(bb)&&!dragging_thumb, o=a&&(ev.mu||ev.drag)&&dover(r)
-			draw_box(bb,0,fcol),draw_icon(rect(bb.x+2,bb.y+2),ARROWS[base+(o?2:0)],fcol)
+			draw_box(bb,0,fcol),draw_icon(rect(bb.x+2,bb.y+2),ARROWS[base+(o&&hot?2:0)],fcol)
 			if(o&&ev.md)addscroll(line*dir);if(a&&!ev.drag)uicursor=cursor.point
 		}
 		arrow(rect(b.x,b.y         ,sz+2,sz+2),0,-1)
 		arrow(rect(b.x,b.y+b.h-sz-2,sz+2,sz+2),1, 1)
 		if(n<=0||!in_layer())return {size:rr,scroll}
 		const s=rect(b.x+1,b.y+sz+2,b.w-2,b.h-2*(sz+2));draw_rect(s,inverted?9:12)
-		const thumb_height=0|max(16,s.h/(1+n)), thumb_y=0|((s.h-thumb_height)*(scroll/n)), thumb=rect(s.x,s.y+thumb_y,s.w,thumb_height)
+		const thumb_height=0|max(16,s.h/(1+n)), thumb_y=0|((s.h-thumb_height)*(os/n)), thumb=rect(s.x,s.y+thumb_y,s.w,thumb_height)
 		if(in_layer()&&ev.md&&over(thumb)){wid.thumbid=wid.scrolls-1,wid.thumbo=ev.dpos.y-thumb.y,dragging_thumb=1}
 		if(in_layer()&&ev.drag&&dragging_thumb){
 			const capped=max(s.y,min(s.y+s.h-thumb.h,ev.pos.y-wid.thumbo))-s.y
@@ -644,7 +645,7 @@ scrollbar=(r,n,line,page,scroll,visible,inverted)=>{
 		draw_rect(thumb,bcol),draw_box(thumb,0,fcol)
 		inner=(bb,dir)=>{
 			if(!dragging_thumb&&over(bb))uicursor=cursor.point
-			if(!dragging_thumb&&ev.mu&&over(bb))draw_invert(pal,bb),addscroll(page*dir)
+			if(!dragging_thumb&&ev.mu&&over(bb)&&hot)draw_invert(pal,bb),addscroll(page*dir)
 		}
 		if(thumb_y>0          )inner(rect(s.x,s.y                ,s.w,     thumb_y         ),-1)
 		if(thumb_y+thumb.h<s.h)inner(rect(s.x,s.y+thumb_y+thumb.h,s.w,s.h-(thumb_y+thumb.h)), 1)
@@ -654,14 +655,17 @@ scrollbar=(r,n,line,page,scroll,visible,inverted)=>{
 }
 
 widget_button=(target,x,value,func)=>{
+	if(x.show=='none')return 0;
 	const l=x.locked||!in_layer(), pal=deck.patterns.pal.pix, font=x.font||FONT_MENU;let b=x.size
 	const inv=x.show=='invert', fcol=l?13:inv?x.pattern:1, bcol=inv?1:x.pattern, scol=inv?x.pattern:1
-	const sel=!l&&x.show!='none'&&x.style!='invisible'&&wid.active==wid.count
-	let sh=0,shh=0;if(!l&&uimode=='interact'&&!wid.fv&&!ev.shift&&x.show!='none'&&x.shortcut){if(keyup[x.shortcut]){shh=1}else if(keydown[x.shortcut]){sh=1}}
-	const a=!l&&dover(b)&&over(b), cs=sel&&!func&&ev.action, cl=cs||sh||((ev.md||ev.drag)&&a), cr=cs||shh|(ev.mu&&a), so=x.pattern>=2&&x.pattern<=27
+	const sel=!l&&x.style!='invisible'&&wid.active==wid.count
+	let sh=0,shh=0;if(!l&&uimode=='interact'&&!wid.fv&&!ev.shift&&x.shortcut){if(keyup[x.shortcut]){shh=1}else if(keydown[x.shortcut]){sh=1}}
+	const a=!l&&dover(b)&&over(b), cs=sel&&!func&&ev.action, cr=cs||shh|(ev.mu&&a), so=x.pattern>=2&&x.pattern<=27
+	const cl=cs||sh||((ev.md||ev.drag)&&a&&ishot(target))
+	if(ev.md&&a&&target)msg.request_hot=target
 	if(func&&a){ev.callback=func,ev.callback_rect=rcopy(b)}
-	if(!l&&over(b)&&!ev.drag&&x.show!='none')uicursor=cursor.point
-	if(x.show=='none')return 0; let ar=inset(b,2)
+	if(!l&&over(b)&&!ev.drag)uicursor=cursor.point
+	let ar=inset(b,2)
 	if(x.style=='round'){
 		draw_boxr(b,fcol,bcol,x.show!='transparent')
 		if(cl)draw_rect(ar,fcol)
@@ -683,7 +687,7 @@ widget_button=(target,x,value,func)=>{
 		if(cl)draw_rect(to,fcol);draw_text_fit(to,x.text,font,cl?bcol:fcol);if(sel)draw_box(rect(to.x-2,to.y-1,to.w+2,to.h+2),0,13)
 	}
 	if(x.style=='invisible'){draw_text_align(inset(b,3),x.text,font,fcol,ALIGN.center,!so?0: fcol==1?32:1);if(cl&&x.show!='transparent')draw_invert(pal,ar)}
-	if(target&&cr)msg.target_click=target
+	if(target&&cr&&(cs||shh||ishot(target)||(ev.mu&&ev.md)))msg.target_click=target,msg.imm_click=cs||shh
 	if(!x.locked&&in_widgets())wid.count++
 	return cr
 }
@@ -693,22 +697,23 @@ widget_slider=(target,x)=>{
 	let b=x.size, fcol=l?13:x.show=='invert'?32:1, bcol=x.show=='invert'?1:32, bpat=x.show=='invert'?9:12
 	const sel=!l&&x.show!='none'&&wid.active==wid.count, ov=x.value
 	if(x.show=='none')return
-	const t=ls((x.style=='bar'||x.style=='compact')?dyad.format(lms(x.format),lmn(x.value)):lms(''))
+	const t=ls((x.style=='bar'||x.style=='compact')?dyad.format(lms(x.format),lmn(ov)):lms(''))
 	const oc=frame.clip; frame.clip=rclip(b,frame.clip)
+	if(ev.md&&target&&!l&&dover(b)&&over(b))msg.request_hot=target
 	const hv_btn=(bb,dir,ba)=>{
 		const a=!l&&over(bb), o=a&&(ev.mu||ev.drag)&&dover(bb)
-		if(o&&ev.md)x.value+=(dir*x.step); if(a)uicursor=cursor.point
-		draw_rect(bb,bcol),draw_box(bb,0,fcol),draw_icon(rint(rect(bb.x+(bb.w-12)/2,bb.y+(bb.h-12)/2)),ARROWS[ba+(o?2:0)],fcol)
+		if(o&&ev.mu&&(ishot(target)||ev.md))x.value+=(dir*x.step); if(a)uicursor=cursor.point
+		draw_rect(bb,bcol),draw_box(bb,0,fcol),draw_icon(rint(rect(bb.x+(bb.w-12)/2,bb.y+(bb.h-12)/2)),ARROWS[ba+(o&&ishot(target)?2:0)],fcol)
 	}
 	const hv_tsz=(axis,tf,av,as)=>{
 		let drag=(wid.thumbid==wid.scrolls++)&&dover(b),
-		n=0|((x.max-x.min)/x.step), ts=0|max(min(axis,16),axis/(1+n)), tp=0|(((x.value-x.min)/max(1,(x.max-x.min)))*(axis-ts)), thumb=rint(tf(tp,ts))
+		n=0|((x.max-x.min)/x.step), ts=0|max(min(axis,16),axis/(1+n)), tp=0|(((ov-x.min)/max(1,(x.max-x.min)))*(axis-ts)), thumb=rint(tf(tp,ts))
 		if(!l){
 			if(ev.md&&over(thumb))wid.thumbid=wid.scrolls-1,wid.thumbo=ev.dpos[av]-thumb[av],drag=1
-			if(ev.drag&&drag){
+			if(ev.drag&&drag&&ishot(target)){
 				const capped=max(b[av],min(b[av]+b[as]-thumb[as],ev.pos[av]-wid.thumbo))-b[av]
 				thumb[av]=capped+b[av],uicursor=cursor.drag,x.value=x.min+capped*((x.max-x.min)/(b[as]-ts))
-			}if(ev.mu&&drag)wid.thumbid=-1
+			}if(ev.mu&&drag&&ishot(target))wid.thumbid=-1
 		}draw_rect(thumb,bcol),draw_box(thumb,0,fcol);return {drag,thumb}
 	}
 	const hv_gap=(drag,bb,dir)=>{if(!l&&!drag&&over(bb)){uicursor=cursor.point;if(ev.mu)draw_invert(pal,bb),x.value+=(dir*10*x.step);}}
@@ -727,8 +732,8 @@ widget_slider=(target,x)=>{
 		fcol=x.locked?(x.show=='invert'?32:1):fcol
 		if(x.show!='transparent')draw_rect(b,bcol);draw_box(b,0,sel?13:fcol)
 		b=inset(b,2),draw_textc(b,t,font,fcol);if(!l&&over(b))uicursor=cursor.point
-		const f=(x.max==x.min)?0:((x.value-x.min)/(x.max-x.min))*b.w;draw_invert(pal,rect(b.x,b.y,0|f,b.h))
-		if(!l&&dover(b)&&(ev.md||ev.drag)){x.value=x.min+(ev.pos.x-b.x)*((x.max-x.min)/b.w),uicursor=cursor.drag}
+		const f=(x.max==x.min)?0:((ov-x.min)/(x.max-x.min))*b.w;draw_invert(pal,rect(b.x,b.y,0|f,b.h))
+		if(!l&&dover(b)&&(ev.md||ev.drag)&&(ishot(target)||(ev.mu&&ev.md))){x.value=x.min+(ev.pos.x-b.x)*((x.max-x.min)/b.w),uicursor=cursor.drag}
 	}
 	if(x.style=='compact'){
 		if(x.show=='transparent')draw_rect(rect(b.x+1,b.y+1,13,b.h-2),bcol),draw_rect(rect(b.x+b.w-14,b.y+1,13,b.h-2),bcol)
@@ -737,13 +742,14 @@ widget_slider=(target,x)=>{
 		draw_rect(rect(tr.x,tr.y+1,tr.w,tr.h-2),ccol),draw_textc(tr,t,font,fcol==ccol?bcol:fcol)
 		const comp_btn=(xo,dir,ba,li,en)=>{
 			const bb=rect(b.x+xo,b.y,14,b.h), a=en&&!l&&over(bb), o=a&&(ev.mu||ev.drag)&&dover(bb)
-			if(o&&ev.md)x.value+=(dir*x.step); if(a)uicursor=cursor.point
-			draw_icon(rect(bb.x+1,0|(b.y+(b.h-12)/2)),ARROWS[ba+(o?2:0)],en?fcol:13),draw_vline(bb.x+li,b.y+1,b.y+b.h-1,sel?13:fcol)
-		};comp_btn(0,-1,4,13,x.value!=x.min),comp_btn(b.w-14,1,5,0,x.value!=x.max)
+			if(o&&ev.mu&&(ishot(target)||ev.md))x.value+=(dir*x.step); if(a)uicursor=cursor.point
+			draw_icon(rect(bb.x+1,0|(b.y+(b.h-12)/2)),ARROWS[ba+(o&&ishot(target)?2:0)],en?fcol:13),draw_vline(bb.x+li,b.y+1,b.y+b.h-1,sel?13:fcol)
+		};comp_btn(0,-1,4,13,ov!=x.min),comp_btn(b.w-14,1,5,0,ov!=x.max)
 	}
-	if(sel&&ev.dir=='up')x.value-=x.step;if(sel&&ev.dir=='down')x.value+=x.step
+	let imm=0
+	if(sel&&ev.dir=='up')x.value-=x.step,imm=1;if(sel&&ev.dir=='down')x.value+=x.step,imm=1
 	if(!x.locked&&in_layer()&&over(frame.clip)&&ev.scroll)x.value+=x.step*ev.scroll; x.value=slider_normalize(target,x.value)
-	if(target&&Math.abs(ov-x.value)>(x.step/2)){msg.target_change=target,msg.arg_change=lmn(x.value);iwrite(target,lms('value'),msg.arg_change),mark_dirty()}
+	if(target&&Math.abs(ov-x.value)>(x.step/2)){msg.target_change=target,msg.arg_change=lmn(x.value),msg.imm_change=imm}
 	if(!x.locked&&in_widgets())wid.count++
 	frame.clip=oc
 }
@@ -757,12 +763,15 @@ widget_canvas=(target,x,image)=>{
 	if(!target||!in_layer())return
 	if(x.draggable){
 		const sel=ob.sel.length&&ob.sel[0]==target
-		if     (ev.md&&dover(b))msg.target_click  =target,msg.arg_click  =rect(b.x,b.y),ob.sel=[target],ob.prev=rint(rsub(ev.pos,b))
+		if(ev.md&&over(b))msg.request_hot=target
+		if(ev.md&&ev.mu&&dover(b))msg.target_click=msg.target_release=target, msg.arg_click=msg.arg_release=rect(b.x,b.y)
+		else if(ev.md&&dover(b))msg.target_click  =target,msg.arg_click  =rect(b.x,b.y),ob.sel=[target],ob.prev=rint(rsub(ev.pos,b))
 		else if(ev.mu     &&sel)msg.target_release=target,msg.arg_release=rsub(ev.dpos,ob.prev),ob.sel=[]
 		else if(ev.drag   &&sel)msg.target_drag   =target,msg.arg_drag   =rsub(ev.dpos,ob.prev)
 	}else{
-		const p=rint(rect((ev.pos.x-b.x)/x.scale,(ev.pos.y-b.y)/x.scale)), dp=p.x!=msg.lastdrag.x||p.y!=msg.lastdrag.y, im=over(b), ih=msg.target_hot==target
-		if     (ev.md  &&    im    )msg.target_click  =target,msg.arg_click  =p,msg.lastdrag=p
+		const p=rint(rect((ev.pos.x-b.x)/x.scale,(ev.pos.y-b.y)/x.scale)), dp=p.x!=msg.lastdrag.x||p.y!=msg.lastdrag.y, im=over(b), ih=ishot(target)
+		if     (ev.md&&ev.mu&&im   )msg.target_click=msg.target_release=target, msg.arg_click=msg.arg_release=p
+		else if(ev.md  &&     im   )msg.target_click  =target,msg.arg_click  =p,msg.lastdrag=p,msg.request_hot=target
 		else if(ev.mu  &&ih        )msg.target_release=target,msg.arg_release=p
 		else if(ev.drag&&ih&&im&&dp)msg.target_drag   =target,msg.arg_drag   =p,msg.lastdrag=p
 	}
@@ -774,20 +783,23 @@ grid_exit=_=>{
 }
 widget_grid=(target,x,value)=>{
 	if(x.show=='none')return 0; const hfnt=FONT_BODY, hsize=x.headers?font_h(hfnt)+5:0, showscroll=x.size.h<=(50+hsize)||x.size.w<16?0:x.scrollbar
-	const fnt=x.font?x.font:FONT_MONO, os=value.scroll, or=value.row, oc=value.col, files=x.headers==2, headers=files||x.size.h<=hsize?0:x.headers
+	const fnt=x.font?x.font:FONT_MONO, or=value.row, oc=value.col, files=x.headers==2, headers=files||x.size.h<=hsize?0:x.headers
 	const tk=tab_cols(value.table), nc=tk.length, rh=font_h(fnt)+(x.lines?5:3), _bg=tk.indexOf('_bg'), _fg=tk.indexOf('_fg'), _hideby=tk.indexOf('_hideby')
 	const p=grid_pv(target), nr=p.pv?p.pv.length: tab_rowcount(value.table)
+	if(target)value.scroll=ln(ifield(target,'scroll'))
 	const grid_cell_at=(col,row)=>tab_cell(value.table,col,p.permuted_row(row))
 
 	const fcol=!in_layer()?13:x.show=='invert'?32:1, bcol=x.show=='invert'?1:32, b=x.size, pal=deck.patterns.pal.pix
-	let sel=in_layer()&&x.show!='none'&&wid.active==wid.count
-	if(in_layer()&&dover(b)&&(ev.md||ev.mu||ev.drag)){if(!sel&&wid.gv)grid_exit(); wid.active=wid.count,sel=1}
+	let sel=in_layer()&&wid.active==wid.count;const osel=sel
+	if(in_layer()&&dover(b)&&(ev.md||ev.mu||ev.drag)){if(!sel&&wid.gv)grid_exit(); if(ev.md)wid.active=wid.count,sel=1}
 	if(sel&&in_layer()&&!over(b)&&ev.md)sel=0,wid.active=-1,grid_exit()
 	if(sel){if(wid.fv)field_exit();wid.ingrid=1,wid.g=x,wid.gv=value,wid.gt=target}; if(x.show!='transparent')draw_rect(b,bcol)
-	const bh=rect(b.x,b.y,b.w,headers?font_h(hfnt)+5:0), nrd=0|min(nr,((b.h-bh.h+1)/rh)), scrollmax=nr-nrd
-	const sbar=scrollbar(rect(b.x,b.y+(headers?bh.h-1:0),b.w,b.h-(headers?bh.h-1:0)),scrollmax,1,nrd,value.scroll,showscroll,x.show=='invert')
+	const bh=rect(b.x,b.y,b.w,headers?font_h(hfnt)+5:0), nrd=0|min(nr,((b.h-bh.h+1)/rh)), scrollmax=nr-nrd, os=clamp(0,value.scroll,scrollmax)
+	if(target&&os!=value.scroll)iwrite(target,lms('scroll'),lmn(os))
+	const sbar=scrollbar(rect(b.x,b.y+(headers?bh.h-1:0),b.w,b.h-(headers?bh.h-1:0)),scrollmax,1,nrd,os,showscroll,x.show=='invert',ishot(target))
 	const bb=sbar.size; value.scroll=sbar.scroll
-	draw_box(x.lines?b:rect(b.x,bb.y,b.w,b.h-(bb.y-b.y)),0,sel?13:fcol)
+	draw_box(x.lines?b:rect(b.x,bb.y,b.w,b.h-(bb.y-b.y)),0,osel?13:fcol)
+	if(ev.md&&in_layer()&&dover(b)&&target)msg.request_hot=target
 
 	const cw=[];for(let z=0;z<nc;z++)cw.push(z>=x.widths.length?-1:x.widths[z])
 	if(_bg!=-1)cw[_bg]=0;if(_fg!=-1)cw[_fg]=0;if(_hideby!=-1)cw[_hideby]=0
@@ -801,15 +813,15 @@ widget_grid=(target,x,value)=>{
 	const rowh=n=>inset(rect(bb.x+1,bb.y+rh*n+2,bb.w-2,rh-3),x.lines?0:-1)
 	let clicked=0,rsel=0,hrow=-1,hcol=-1;for(let y=0;y<nrd;y++){
 		if(_bg!=-1){
-			const p=clamp(0,ln(grid_cell_at(tk[_bg],y+value.scroll)),255)
+			const p=clamp(0,ln(grid_cell_at(tk[_bg],y+os)),255)
 			if(p){const t=rowb(y);if(y==0)t.y+=1,t.h-=1; draw_rect(t,p)}
 		}
 		const ra=in_layer()&&over(bb)&&over(rowb(y));let cbox=rect()
 		if(ra&&x.bycell){for(let z=0;z<nc;z++){const cell=rect(z,y);if(over(grid_cell(cell)))hcol=z,cbox=grid_hcell(cell)}}
-		if(ra&&(ev.md||ev.drag)){rsel=1,hrow=y+value.scroll,draw_rect(x.bycell?cbox:rowh(y),fcol)}
-		if(ra&&ev.mu)clicked=1,value.row=p.permuted_row(y+value.scroll),value.col=hcol
+		if(ra&&(ev.md||ev.drag)&&ishot(target)){rsel=1,hrow=y+os,draw_rect(x.bycell?cbox:rowh(y),fcol)}
+		if(ra&&ev.mu&&(ishot(target)||ev.md))clicked=1,value.row=p.permuted_row(y+os),value.col=hcol
 		if(ra&&!ev.drag)uicursor=cursor.point
-	}const rr=p.display_row(value.row)-value.scroll;
+	}const rr=p.display_row(value.row)-os;
 	if(!rsel&&rr>=0&&rr<nrd&&(x.bycell?value.col>=0&&value.col<nc:1)){
 		hrow=p.display_row(value.row),hcol=value.col
 		draw_rect(x.bycell&&value.col>=0?grid_hcell(rect(value.col,rr)): rowh(rr),fcol)
@@ -819,14 +831,14 @@ widget_grid=(target,x,value)=>{
 		if(hs.w<=0)continue; // suppressed column
 		if(headers){
 			const oa=target&&in_layer()&&over(hs)&&((ev.drag||ev.mu)?dover(hs):1)&&!wid.col_drag
-			const dp=oa&&(ev.md||ev.drag);if(dp)draw_rect(hs,x.lines?bcol:fcol)
+			const dp=oa&&(ev.md||ev.drag)&&ishot(target);if(dp)draw_rect(hs,x.lines?bcol:fcol)
 			draw_textc(hs,tk[z],hfnt,x.lines^dp?bcol:fcol); if(oa&&!ev.drag)uicursor=cursor.point
 			if(oa&&ev.mu)msg.target_order=target,msg.arg_order=lms(tk[z])
 		}
 		if(drawncol&&x.lines)draw_invert(pal,rect(hs.x-3,b.y+1,1,b.h-2));cx+=cw[cols],drawncol=1
 		for(let y=0;y<nrd;y++){
-			const cell=rect(hs.x-3,bb.y+rh*y+1,hs.w+5,rh-1), v=grid_cell_at(tk[z],y+value.scroll)
-			const fc=x.format[z]=='L'?'s':(x.format[z]||'s'), ccol=y+value.scroll==hrow&&(x.bycell?cols==hcol :1)?bcol: _fg==-1?fcol: clamp(0,ln(grid_cell_at(tk[_fg],y+value.scroll)),255)
+			const cell=rect(hs.x-3,bb.y+rh*y+1,hs.w+5,rh-1), v=grid_cell_at(tk[z],y+os)
+			const fc=x.format[z]=='L'?'s':(x.format[z]||'s'), ccol=y+os==hrow&&(x.bycell?cols==hcol :1)?bcol: _fg==-1?fcol: clamp(0,ln(grid_cell_at(tk[_fg],y+os)),255)
 			const cf=ls(dyad.format(lms(`%${fc}`),fc=='j'||fc=='J'||fc=='a'?monad.list(v):v)), ip=rcenter(cell,ICONS[0].size)
 			const oc=frame.clip; frame.clip=rclip(cell,frame.clip)
 			if     (x.format[z]=='I'){const i=clamp(0,ln(v),8);if(i<8)draw_icon(ip,ICONS[i],ccol)}
@@ -842,17 +854,17 @@ widget_grid=(target,x,value)=>{
 						if(ev.mu){msg.target_link=target,msg.arg_link=g.arg}
 					}
 				}
-				draw_text_rich_raw(r,l,ccol,0,alink)
+				draw_text_rich_raw(r,l,ccol,0,ishot(target)?alink:null)
 			}
 			else{('fcCihH'.indexOf(x.format[z])>=0?draw_textr:draw_text_fit)(rect(hs.x+1,bb.y+rh*y,hs.w-2,rh),cf,fnt,ccol)} // right-align numeric
 			frame.clip=oc
-			if(!x.locked&&sel&& ((ev.dclick&&over(cell)) || (ev.action&&x.bycell&&z==value.col&&y+value.scroll==p.display_row(value.row)))){
-				const f=x.format[z]||'s', tc=rect(z,y+value.scroll), tpc=rect(tc.x,p.permuted_row(tc.y))
+			if(!x.locked&&sel&& ((ev.dclick&&over(cell)&&(ishot()||(ev.md&&ev.mu))) || (ev.action&&x.bycell&&z==value.col&&y+os==p.display_row(value.row)))){
+				const f=x.format[z]||'s', tc=rect(z,y+os), tpc=rect(tc.x,p.permuted_row(tc.y))
 				if     (f=='I'||f=='L'||f=='T'){} // no editing allowed
 				else if(f=='B'||f=='b'){grid_edit_cell(tpc,lms(0+(!lb(v))))} // toggle
 				else{
 					ms.pending_grid_cell_rich=f=='t'
-					wid.pending_grid_edit=1,ms.pending_grid_cell=grid_cell(rect(tc.x,tc.y-value.scroll))
+					wid.pending_grid_edit=1,ms.pending_grid_cell=grid_cell(rect(tc.x,tc.y-os))
 					ms.pending_grid_cell.y-=1,ms.pending_grid_cell.w+=1,ms.pending_grid_cell.h+=2
 					ms.cell=tpc,ms.text=fieldstr(f=='t'?v:lms(cf))
 				}
@@ -865,14 +877,13 @@ widget_grid=(target,x,value)=>{
 		const h=rect(cx+cw[z]-1,bh.y,5,bh.h);if(h.x+h.w>b.x+b.w)break
 		if(over(h))draw_vline(h.x+2,h.y,h.y+h.h,13)
 		if(ev.md&&dover(h))wid.col_drag=1,wid.col_num=z,wid.col_orig=cw[z]
-		if(sel&&wid.col_drag&&wid.col_num==z&&ev.drag){
+		if(sel&&wid.col_drag&&wid.col_num==z&&ev.drag&&ishot(target)){
 			const s=min(max(10,wid.col_orig+(ev.pos.x-ev.dpos.x)),bb.w-10),i=z;uicursor=cursor.drag
 			iwrite(target,lms('widths'),lml(range(max(x.widths.length,i+1)).map(z=>lmn(i==z?s:cw[z])))),mark_dirty()
 		}
 	}
-	if(target&&os!=value.scroll)iwrite(target,lms('scroll'),lmn(value.scroll)),mark_dirty()
-	if(target&&or!=value.row)iwrite(target,lms('row'),lmn(value.row)),mark_dirty()
-	if(target&&oc!=value.col)iwrite(target,lms('col'),lmn(value.col)),mark_dirty()
+	if(target&&os!=value.scroll)msg.target_scroll=target,msg.arg_scroll=value.scroll
+	if(target&&(or!=value.row||oc!=value.col))msg.target_pick=target,msg.arg_pick=rect(value.col,value.row)
 	if(target&&clicked)msg.target_click=target,msg.arg_click=rect(0,value.row)
 	if(in_widgets())wid.count++
 	return files?((clicked&&ev.dclick)||(sel&&ev.action)): clicked
@@ -923,7 +934,7 @@ grid_keys=(code,shift)=>{
 	if(!m)return;if(ms.type=='prototype_attrs')ms.text.table=ms.name.table=null
 	wid.gv.row=r=max(0,min(r,npr-1)),wid.gv.col=c=max(0,min(c,nc-1));if(wid.gt){
 		iwrite(wid.gt,lms('row'),lmn(r)),iwrite(wid.gt,lms('col'),lmn(c)),mark_dirty()
-		msg.target_click=wid.gt,msg.arg_click=rect(0,r)
+		msg.target_click=wid.gt,msg.arg_click=rect(0,r),msg.imm_click=1
 	}
 	const os=wid.gv.scroll,rs=p.display_row(r);if(rs-os<0)wid.gv.scroll=rs;if(rs-os>=nrd)wid.gv.scroll=rs-(nrd-1)
 	if(wid.gt&&os!=wid.gv.scroll)iwrite(wid.gt,lms('scroll'),lmn(wid.gv.scroll)),mark_dirty()
@@ -953,31 +964,35 @@ field_exit=_=>{field_change(),kc.on=0;wid.infield=0,wid.fv=null,wid.ft=null,wid.
 widget_field=(target,x,value)=>{
 	if(x.show=='none')return; if(x.size.h<=50||x.size.w<16)x.scrollbar=0
 	const l=!in_layer(), fnt=x.font?x.font: x.style=='code'?FONT_MONO: FONT_BODY, b=x.size, pal=deck.patterns.pal.pix
-	const fcol=(l&&!x.locked)?13:x.show=='invert'?32:1, bcol=x.show=='invert'?x.pattern:32, os=value.scroll
+	const fcol=(l&&!x.locked)?13:x.show=='invert'?32:1, bcol=x.show=='invert'?x.pattern:32
+	if(target)value.scroll=ln(ifield(target,'scroll'))
 	const tfcol=(l&&!x.locked&&x.pattern==1)?13:x.show=='invert'?32:x.pattern
 	if(x.show!='transparent')draw_rect(rclip(b,frame.clip),bcol); if(x.border)draw_box(b,0,fcol)
 	let bi=inset(b,2);if(x.scrollbar)bi.w-=ARROWS[0].size.x+3
 	if(!l&&!x.locked&&over(bi)&&(ev.drag?dover(bi):1))uicursor=cursor.ibeam
 	const layout=layout_richtext(deck,value.table,fnt,x.align,bi.w), last=layout_last(layout,fnt), eol=last.char!='\n'?0: last.pos.h
-	const sbar=scrollbar(b,max(0,(last.pos.y+last.pos.h+eol)-bi.h),10,bi.h,value.scroll,x.scrollbar,x.show=='invert');value.scroll=sbar.scroll
+	const scrollmax=max(0,(last.pos.y+last.pos.h+eol)-bi.h), os=clamp(0,value.scroll,scrollmax)
+	if(target&&os!=value.scroll)iwrite(target,lms('scroll'),lmn(os))
+	const sbar=scrollbar(b,scrollmax,10,bi.h,os,x.scrollbar,x.show=='invert',ishot(target));value.scroll=sbar.scroll
 	let sel=!x.locked&&!l&&wid.active==wid.count
+	if(ev.md&&!l&&dover(b)&&target)msg.request_hot=target
 	// find active link (if any)
-	let alink=null;if(x.locked&&!sel&&in_layer()&&x.locked&&(ev.md||ev.drag))for(let z=0;z<layout.layout.length;z++){
+	let alink=null;if(x.locked&&!sel&&in_layer()&&x.locked&&(ev.md||ev.drag)&&ishot(target))for(let z=0;z<layout.layout.length;z++){
 		const g=layout.layout[z], pos=rcopy(g.pos);if(pos.w<1)continue // skip squashed spaces/newlines
-		pos.y-=value.scroll;if(pos.y+pos.h<0||pos.y>bi.y+bi.h)continue; pos.x+=bi.x, pos.y+=bi.y // coarse clip
+		pos.y-=os;if(pos.y+pos.h<0||pos.y>bi.y+bi.h)continue; pos.x+=bi.x, pos.y+=bi.y // coarse clip
 		if(lis(g.arg)&&count(g.arg)&&dover(pos)&&over(pos)){alink=g.arg;break}
 	}
 	if(!x.locked&&!l&&dover(bi)&&(ev.md||ev.mu||ev.drag)){
-		const i=layout_index(layout,rect(ev.pos.x-bi.x,ev.pos.y-bi.y+value.scroll))
+		const i=layout_index(layout,rect(ev.pos.x-bi.x,ev.pos.y-bi.y+os))
 		if(ev.md&&!ev.shift){wid.cursor.x=wid.cursor.y=i}else{wid.cursor.y=i}
 		if(ev.dclick){ // double-click to select a word or whitespace span:
 			let a=0, w=layout.layout.length&&/\s/g.test(layout.layout[min(wid.cursor.y,layout.layout.length-1)].char)
 			a=wid.cursor.y;while(a>=0&&a<layout.layout.length&&(w^!/\s/g.test(layout.layout[a].char)))a--;wid.cursor.x=a+1
 			a=wid.cursor.y;while(      a<layout.layout.length&&(w^!/\s/g.test(layout.layout[a].char)))a++;wid.cursor.y=a
 		}
-		const c=layout_cursor(layout,wid.cursor.y,fnt,x);c.y-=value.scroll, ch=min(bi.h,c.h)
+		const c=layout_cursor(layout,wid.cursor.y,fnt,x);c.y-=os, ch=min(bi.h,c.h)
 		if(c.y<0)value.scroll-=4;if(c.y+ch>bi.h)value.scroll+=clamp(1,(c.y+ch)-bi.h,4) // drag to scroll!
-		if(!sel&&wid.fv&&!kc.on)field_exit(); wid.active=wid.count,sel=1
+		if(!sel&&wid.fv&&!kc.on)field_exit(); if(ev.md)wid.active=wid.count,sel=1
 	}
 	if(sel&&in_layer()&&!over(b)&&ev.md&&!kc.on)sel=0,wid.active=-1,field_exit()
 	if(sel){if(wid.gv)grid_exit();wid.infield=1,wid.f=x,wid.fv=value,wid.ft=target,keycaps_enter()}
@@ -987,7 +1002,7 @@ widget_field=(target,x,value)=>{
 	             ((tfcol==1||tfcol==47)&&(bcol==1||bcol==47))?32: tfcol
 	for(let z=0;z<layout.layout.length;z++){
 		const g=layout.layout[z], pos=rcopy(g.pos);if(pos.w<1)continue // skip squashed spaces/newlines
-		pos.y-=value.scroll;if(pos.y+pos.h<0||pos.y>bc.y+bc.h)continue; pos.x+=bi.x, pos.y+=bi.y // coarse clip
+		pos.y-=os;if(pos.y+pos.h<0||pos.y>bc.y+bc.h)continue; pos.x+=bi.x, pos.y+=bi.y // coarse clip
 		if(lis(g.arg)&&count(g.arg)){
 			draw_hline(pos.x,pos.x+pos.w,pos.y+pos.h-1,alink==g.arg?fcol:19)
 			const a=x.locked&&in_layer()&&over(pos)&&target;if(a&&!ev.drag)uicursor=cursor.point
@@ -999,10 +1014,10 @@ widget_field=(target,x,value)=>{
 		else{draw_char(pos,g.font,g.char,csel?bcol: g.pat==1?tfcol:g.pat)}
 	}
 	if(sel&&wid.cursor_timer<FIELD_CURSOR_DUTY){
-		const c=layout_cursor(layout,wid.cursor.y,fnt,x);c.y-=value.scroll;c.y+=bi.y,c.x+=bi.x
+		const c=layout_cursor(layout,wid.cursor.y,fnt,x);c.y-=os;c.y+=bi.y,c.x+=bi.x
 		draw_invert(pal,rclip(c,frame.clip))
 	}
-	if(target&&os!=value.scroll)iwrite(target,lms('scroll'),lmn(value.scroll)),mark_dirty()
+	if(target&&os!=value.scroll)msg.target_scroll=target,msg.arg_scroll=value.scroll
 	frame.clip=oc;if(!x.locked&&in_widgets())wid.count++
 }
 field_showcursor=_=>{
@@ -1112,7 +1127,7 @@ let attrs=[], attrs_scroll=0
 widget_attributes=b=>{
 	draw_box(b,0,1)
 	let h=5,lw=0;attrs.map(a=>{h+=a.height+5;if(a.type!='bool')lw=max(lw,font_textsize(FONT_MENU,a.label).x)})
-	const sbar=scrollbar(b,max(0,h-b.h),10,b.h,attrs_scroll,1,0), bi=sbar.size;attrs_scroll=sbar.scroll,bi.y+=1
+	const sbar=scrollbar(b,max(0,h-b.h),10,b.h,attrs_scroll,1,0,1), bi=sbar.size;attrs_scroll=sbar.scroll,bi.y+=1
 	const oc=frame.clip;frame.clip=bi,lw=0|min(lw+10,bi.w*.6)
 	const bp=ev.pos,bd=ev.dpos,bs=ev.scroll;ev.scroll=0;if(!over(bi))ev.pos=rect(-1,-1);if(!dover(bi))ev.dpos=rect(-1,-1)
 	let y=5;attrs.map(a=>{
@@ -1129,24 +1144,51 @@ widget_attributes=b=>{
 }
 handle_widgets_rec=(x,offset)=>{
 	x.v.map(w=>{
-		if(button_is(w)){
-			const v=lb(ifield(w,'value')), p=unpack_button(w);p.size=radd(p.size,offset)
-			if(widget_button(w,p,v)&&p.style=='check')iwrite(w,lms('value'),lmn(!v)),mark_dirty()
+		const wp=unpack_widget(w),prev_request=msg.request_hot;wp.size=radd(wp.size,offset)
+		const p=ifield(w,'parent');let csz=wp.size;if(contraption_is(p))csz=rclip(csz,rpair(offset,getpair(ifield(p,'size'))))
+		if(over(csz)&&wp.show!='none'){ // cancel cursors, picking, and events for widgets that are covered by another widget
+			uicursor=0;if(ev.md)msg.request_hot=null
+			if(button_is(msg.target_click )&&msg.target_hot!=msg.target_click &&!msg.imm_click )msg.target_click =null
+			if(field_is (msg.target_link  )&&msg.target_hot!=msg.target_link                   )msg.target_link  =null
+			if(field_is (msg.target_scroll)&&msg.target_hot!=msg.target_scroll                 )msg.target_scroll=null
+			if(grid_is  (msg.target_link  )&&msg.target_hot!=msg.target_link                   )msg.target_link  =null
+			if(grid_is  (msg.target_scroll)&&msg.target_hot!=msg.target_scroll                 )msg.target_scroll=null
+			if(grid_is  (msg.target_order )&&msg.target_hot!=msg.target_order                  )msg.target_order =null
+			if(grid_is  (msg.target_click )&&msg.target_hot!=msg.target_click &&!msg.imm_click )msg.target_click =null
+			if(grid_is  (msg.target_pick  )&&msg.target_hot!=msg.target_pick                   )msg.target_pick  =null
+			if(grid_is  (msg.target_ccell )&&msg.target_hot!=msg.target_ccell                  )msg.target_ccell =null
+			if(slider_is(msg.target_change)&&msg.target_hot!=msg.target_change&&!msg.imm_change)msg.target_change=null
+			if(canvas_is(msg.target_click )&&msg.target_hot!=msg.target_click)msg.target_click=msg.target_release=null,ob.sel=[]
+			if(wid.infield&&ev.md)wid.active=-1,field_exit()
+			if(wid.ingrid &&ev.md)wid.active=-1,grid_exit()
 		}
-		if(slider_is(w)){const p=unpack_slider(w);p.size=radd(p.size,offset);widget_slider(w,p)}
-		if(canvas_is(w)){const p=unpack_canvas(w);p.size=radd(p.size,offset);widget_canvas(w,p,container_image(w,0))}
-		if(grid_is  (w)){const p=unpack_grid(w),v=unpack_grid_value(w);p.size=radd(p.size,offset);widget_grid(w,p,v);if(wid.gt==w)wid.gv=v}
+		if(button_is(w)){const p=unpack_button(w);p.size=wp.size;widget_button(w,p,lb(ifield(w,'value')))}
+		if(slider_is(w)){const p=unpack_slider(w);p.size=wp.size;widget_slider(w,p)}
+		if(canvas_is(w)){const p=unpack_canvas(w);p.size=wp.size;widget_canvas(w,p,container_image(w,0))}
+		if(grid_is  (w)){const p=unpack_grid(w),v=unpack_grid_value(w);p.size=wp.size;widget_grid(w,p,v);if(wid.gt==w)wid.gv=v}
 		if(field_is(w)){
 			if(wid.ft==w){widget_field(w,wid.f,wid.fv)}
-			else{const p=unpack_field(w),v=unpack_field_value(w);p.size=radd(p.size,offset);widget_field(w,p,v);if(wid.ft==w)wid.fv=v}
+			else{const p=unpack_field(w),v=unpack_field_value(w);p.size=wp.size;widget_field(w,p,v);if(wid.ft==w)wid.fv=v}
 		}
 		if(contraption_is(w))widget_contraption(w)
+		if(!over(csz)&&msg.request_hot==w)msg.request_hot=prev_request
 	})
 }
 handle_widgets=(x,offset)=>{
+	msg.request_hot=null
 	handle_widgets_rec(x,offset)
-	if(canvas_is(msg.target_click)&&ev.md)msg.target_hot=msg.target_click
+	if(msg.request_hot)msg.target_hot=msg.request_hot
 	if(ev.mu)msg.target_hot=null
+	msg.request_hot=null
+	if(button_is(msg.target_click)&&'check'==ls(ifield(msg.target_click,'style')))iwrite(msg.target_click,lms('value'),monad['!'](ifield(msg.target_click,'value'))),mark_dirty()
+	if(slider_is(msg.target_change))iwrite(msg.target_change,lms('value'),msg.arg_change),mark_dirty()
+	if(field_is(msg.target_scroll))iwrite(msg.target_scroll,lms('scroll'),lmn(msg.arg_scroll)),mark_dirty()
+	if(grid_is (msg.target_scroll))iwrite(msg.target_scroll,lms('scroll'),lmn(msg.arg_scroll)),mark_dirty()
+	if(grid_is (msg.target_pick))iwrite(msg.target_pick,lms('col'),lmn(msg.arg_pick.x)),iwrite(msg.target_pick,lms('row'),lmn(msg.arg_pick.y)),mark_dirty()
+	msg.target_scroll=null
+	msg.target_pick=null
+	msg.imm_click=0
+	msg.imm_change=0
 }
 
 ui_button  =(r,label,    enable,func )=>widget_button(null,{text:label,size:r,font:FONT_MENU,pattern:32,style:'round',show:             'solid',locked:!enable},0,func)
@@ -1197,7 +1239,7 @@ listener=r=>{
 	const bsize=rect(esize.x-5,esize.y-5-(h?tsize.h+5:0),esize.w+10,(h?tsize.h+5:0)+esize.h+20), pal=deck.patterns.pal.pix
 	draw_shadow(bsize,1,32,1),ui_codeedit(esize,1,ms.text)
 	if(h){
-		const sbar=scrollbar(tsize,max(0,th-size.y),10,tsize.h,li.scroll,h>=size.y,0), b=sbar.size; li.scroll=sbar.scroll
+		const sbar=scrollbar(tsize,max(0,th-size.y),10,tsize.h,li.scroll,h>=size.y,0,1), b=sbar.size; li.scroll=sbar.scroll
 		let cy=0;li.hist.map(x=>{
 			const l=x[0], t=x[1], s=l.size; let lb=rect(b.x,b.y+cy-li.scroll,s.x,s.y)
 			image_paste(lb,b,l,frame.image,0),cy+=s.y+5
@@ -1604,7 +1646,7 @@ modals=_=>{
 		const b=draw_modalbox(rect(210,frame.size.y-46)), gsize=rect(b.x,b.y+15,b.w,b.h-20-20)
 		const slot=30,ch=slot*count(deck.cards); let m=0,props=0,gutter=-1,curr=ifield(deck,'card')
 		draw_textc(rect(b.x,b.y-5,b.w,20),'Cards',FONT_MENU,1),draw_box(gsize,0,1)
-		const sbar=scrollbar(gsize,max(0,ch-(gsize.h-2)),10,gsize.h,ms.grid.scroll,ch>=gsize.h,0),bb=sbar.size;ms.grid.scroll=sbar.scroll,bb.y++
+		const sbar=scrollbar(gsize,max(0,ch-(gsize.h-2)),10,gsize.h,ms.grid.scroll,ch>=gsize.h,0,1),bb=sbar.size;ms.grid.scroll=sbar.scroll,bb.y++
 		const oc=frame.clip;frame.clip=bb;for(let z=0;z<count(deck.cards);z++){
 			const c=rect(bb.x,bb.y+(z*slot)-ms.grid.scroll,bb.w,slot), card=deck.cards.v[z]
 			if(c.y>bb.y+bb.h||c.y+c.h<bb.y)continue; const cb=rclip(c,bb) // coarse clip
@@ -1647,7 +1689,7 @@ modals=_=>{
 		draw_textc(rect(b.x,b.y-5,b.w,20),'Widget Order',FONT_MENU,1)
 		const gsize=rect(b.x,b.y+15,b.w,b.h-20-20), slot=16, ch=slot*wids.length
 		let m=ms.grid.col==-99?-1:0, props=0, gutter=-1; draw_box(gsize,0,1)
-		const sbar=scrollbar(gsize,max(0,ch-(gsize.h-2)),10,gsize.h,ms.grid.scroll,ch>=gsize.h,0),bb=sbar.size;ms.grid.scroll=sbar.scroll,bb.y++
+		const sbar=scrollbar(gsize,max(0,ch-(gsize.h-2)),10,gsize.h,ms.grid.scroll,ch>=gsize.h,0,1),bb=sbar.size;ms.grid.scroll=sbar.scroll,bb.y++
 		const oc=frame.clip;frame.clip=bb;for(let z=0;z<wids.length;z++){
 			const c=rect(bb.x,bb.y+(z*slot)-ms.grid.scroll,bb.w,slot), wid=wids[z]
 			if(c.y>bb.y+bb.h||c.y+c.h<bb.y)continue; const cb=rclip(c,bb) // coarse clip

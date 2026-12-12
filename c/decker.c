@@ -62,17 +62,20 @@ typedef struct {
 	int pending_view, next_view, overshoot;
 	int pending_loop;
 	int pending_quit;
-	lv* target_hot;
-	lv* target_click;    pair arg_click;
+	lv* target_hot, *request_hot;
+	lv* target_scroll;   int arg_scroll;
+	lv* target_pick;     pair arg_pick;
+	lv* target_click;    pair arg_click; int imm_click;
 	lv* target_drag;     pair arg_drag, lastdrag;
 	lv* target_release;  pair arg_release;
 	lv* target_order;    lv*  arg_order;
 	lv* target_run;      lv*  arg_run;
 	lv* target_link;     lv*  arg_link;
 	lv* target_ccell;    lv*  arg_ccell;
-	lv* target_change;   lv*  arg_change;
+	lv* target_change;   lv*  arg_change; int imm_change;
 	lv* target_navigate; lv*  arg_navigate;
 } message_state; message_state msg={0};
+#define ishot() (target?target==msg.target_hot:1)
 
 #define FIELD_CURSOR_DUTY  20
 #define FIELD_CHANGE_DELAY 15
@@ -473,24 +476,24 @@ void draw_boxinv(char*pal,rect r){
 	draw_invert(pal,(rect){r.x,r.y,1,r.h})    ,draw_invert(pal,(rect){r.x+r.w-1,r.y,1,r.h});
 	draw_invert(pal,(rect){r.x+1,r.y,r.w-2,1}),draw_invert(pal,(rect){r.x+1,r.y+r.h-1,r.w-2,1});
 }
-rect scrollbar(rect r,int n,int line,int page,int*scroll,int visible,int inverted){
+rect scrollbar(rect r,int n,int line,int page,int*scroll,int visible,int inverted,int hot){
 	#define addscroll(x) *scroll=CLAMP(0,*scroll+x,n)
-	addscroll(0);int sz=image_size(ARROWS->lv[0]).x+2, fcol=!in_layer()?13:inverted?32:1, bcol=inverted?1:32;
+	addscroll(0);int sz=image_size(ARROWS->lv[0]).x+2, fcol=!in_layer()?13:inverted?32:1, bcol=inverted?1:32, os=*scroll;
 	rect b={r.x+r.w-sz-2,r.y,sz+2,r.h}, rr={r.x+1,r.y,visible?r.w-b.w-1:r.w-2,r.h-2};
-	int dragging_thumb=(wid.thumbid==wid.scrolls++)&&dover(b);
+	int dragging_thumb=(wid.thumbid==wid.scrolls++)&&dover(b)&&hot;
 	if(visible){
 		draw_box(b,0,fcol);
 		{
 			rect bb={b.x,b.y,sz+2,sz+2}; int a=n>0&&over(bb)&&!dragging_thumb, o=a&&(ev.mu||ev.drag)&&dover(r);
-			draw_box(bb,0,fcol);draw_icon((pair){bb.x+2,bb.y+2},ARROWS->lv[0+(o?2:0)],fcol);if(o&&ev.md)addscroll(line*-1);if(a&&!ev.drag)uicursor=cursor_point;
+			draw_box(bb,0,fcol);draw_icon((pair){bb.x+2,bb.y+2},ARROWS->lv[0+(o&&hot?2:0)],fcol);if(o&&ev.md)addscroll(line*-1);if(a&&!ev.drag)uicursor=cursor_point;
 		}
 		{
 			rect bb={b.x,b.y+b.h-sz-2,sz+2,sz+2}; int a=n>0&&over(bb)&&!dragging_thumb, o=a&&(ev.mu||ev.drag)&&dover(r);
-			draw_box(bb,0,fcol);draw_icon((pair){bb.x+2,bb.y+2},ARROWS->lv[1+(o?2:0)],fcol);if(o&&ev.md)addscroll(line);if(a&&!ev.drag)uicursor=cursor_point;
+			draw_box(bb,0,fcol);draw_icon((pair){bb.x+2,bb.y+2},ARROWS->lv[1+(o&&hot?2:0)],fcol);if(o&&ev.md)addscroll(line);if(a&&!ev.drag)uicursor=cursor_point;
 		}
 		if(n<=0||!in_layer())return rr;
 		rect s={b.x+1,b.y+sz+2,b.w-2,b.h-2*(sz+2)};draw_rect(s,inverted?9:12);
-		int thumb_height=MAX(16,s.h/(1+n)), thumb_y=(s.h-thumb_height)*(*scroll/(float)n); rect thumb={s.x,s.y+thumb_y,s.w,thumb_height};
+		int thumb_height=MAX(16,s.h/(1+n)), thumb_y=(s.h-thumb_height)*(os/(float)n); rect thumb={s.x,s.y+thumb_y,s.w,thumb_height};
 		if(in_layer()&&ev.md&&over(thumb)){wid.thumbid=wid.scrolls-1,wid.thumbo=ev.dpos.y-thumb.y,dragging_thumb=1;}
 		if(in_layer()&&ev.drag&&dragging_thumb){
 			float capped=MAX(s.y,MIN(s.y+s.h-thumb.h,ev.pos.y-wid.thumbo))-s.y;
@@ -501,26 +504,29 @@ rect scrollbar(rect r,int n,int line,int page,int*scroll,int visible,int inverte
 		char*pal=patterns_pal(ifield(deck,"patterns"));
 		if(thumb_y>0){
 			rect bb={s.x,s.y,s.w,thumb_y}; if(!dragging_thumb&&over(bb))uicursor=cursor_point;
-			if(!dragging_thumb&&ev.mu&&over(bb))draw_invert(pal,bb),addscroll(page*-1);
+			if(!dragging_thumb&&ev.mu&&over(bb)&&hot)draw_invert(pal,bb),addscroll(page*-1);
 		}
 		if(thumb_y+thumb.h<s.h){
 			rect bb={s.x,s.y+thumb_y+thumb.h,s.w,s.h-(thumb_y+thumb.h)}; if(!dragging_thumb&&over(bb))uicursor=cursor_point;
-			if(!dragging_thumb&&ev.mu&&over(bb))draw_invert(pal,bb),addscroll(page);
+			if(!dragging_thumb&&ev.mu&&over(bb)&&hot)draw_invert(pal,bb),addscroll(page);
 		}
 	}
 	if(in_layer()&&over(box_union(r,b))&&ev.scroll)addscroll(ev.scroll*line);
 	return rr;
 }
 int widget_button(lv*target,button x,int value){
+	if(x.show==show_none)return 0;
 	int l=x.locked||!in_layer(); if(!x.font)x.font=FONT_MENU; rect b=x.size; char*pal=patterns_pal(ifield(deck,"patterns"));
 	int inv=x.show==show_invert, fcol=l?13:inv?x.pattern:1, bcol=inv?1:x.pattern, scol=inv?x.pattern:1;
-	int sel=!l&&x.show!=show_none&&x.style!=button_invisible&&wid.active==wid.count;
-	int sh=0,shh=0;if(!l&&uimode==mode_interact&&!wid.fv&&!ev.shift&&x.show!=show_none&&x.shortcut){
+	int sel=!l&&x.style!=button_invisible&&wid.active==wid.count;
+	int sh=0,shh=0;if(!l&&uimode==mode_interact&&!wid.fv&&!ev.shift&&x.shortcut){
 		if(keyup[(int)x.shortcut]){shh=1;}else if(keydown[(int)x.shortcut]){sh=1;}
 	}
-	int a=!l&&dover(b)&&over(b), cs=(sel&&ev.action), cl=cs||sh||((ev.md||ev.drag)&&a), cr=cs||shh|(ev.mu&&a), so=x.pattern>=2&&x.pattern<=27;
-	if(!l&&over(b)&&!ev.drag&&x.show!=show_none)uicursor=cursor_point;
-	if(x.show==show_none)return 0; rect ar=inset(b,2);
+	int a=!l&&dover(b)&&over(b), cs=(sel&&ev.action), cr=cs||shh||(ev.mu&&a), so=x.pattern>=2&&x.pattern<=27;
+	int cl=cs||sh||((ev.md||ev.drag)&&a&&ishot());
+	if(ev.md&&a&&target)msg.request_hot=target;
+	if(!l&&over(b)&&!ev.drag)uicursor=cursor_point;
+	rect ar=inset(b,2);
 	if(x.style==button_round){
 		draw_boxr(b,fcol,bcol,x.show!=show_transparent);
 		if(cl)draw_rect(ar,fcol);
@@ -548,7 +554,7 @@ int widget_button(lv*target,button x,int value){
 		draw_text_align(inset(b,3),x.text,x.font,fcol,align_center,!so?0: fcol==1?32:1);
 		if(cl&&x.show!=show_transparent)draw_invert(pal,ar);
 	}
-	if(target&&cr)msg.target_click=target;
+	if(target&&cr&&(cs||shh||ishot()||(ev.mu&&ev.md)))msg.target_click=target,msg.imm_click=cs||shh;
 	if(!x.locked&&in_widgets())wid.count++;
 	return cr;
 }
@@ -557,23 +563,24 @@ void widget_slider(lv*target,slider x){
 	int fcol=l?13:x.show==show_invert?32:1, bcol=x.show==show_invert?1:32, bpat=x.show==show_invert?9:12;
 	int sel=!l&&x.show!=show_none&&wid.active==wid.count; float ov=x.value;
 	if(x.show==show_none)return;
-	lv*t=(x.style==slider_bar||x.style==slider_compact)?l_format(x.format,lmn(x.value)):lmistr("");
+	lv*t=(x.style==slider_bar||x.style==slider_compact)?l_format(x.format,lmn(ov)):lmistr("");
 	rect oc=frame.clip; frame.clip=box_intersect(b,frame.clip);
+	if(ev.md&&target&&!l&&dover(b)&&over(b))msg.request_hot=target;
 	if(x.style==slider_horiz||x.style==slider_vert){
 		if(x.show!=show_transparent)draw_rect(b,bpat);draw_box(b,0,sel?13:fcol);
 		#define hv_btn(bb,dir,ba) {\
 			int a=!l&&over(bb), o=a&&(ev.mu||ev.drag)&&dover(bb);\
-			if(o&&ev.md)x.value+=(dir*x.step); if(a)uicursor=cursor_point;\
-			draw_rect(bb,bcol),draw_box(bb,0,fcol),draw_icon((pair){bb.x+(bb.w-12)/2,bb.y+(bb.h-12)/2},ARROWS->lv[ba+(o?2:0)],fcol);}
+			if(o&&ev.mu&&(ishot()||ev.md))x.value+=(dir*x.step); if(a)uicursor=cursor_point;\
+			draw_rect(bb,bcol),draw_box(bb,0,fcol),draw_icon((pair){bb.x+(bb.w-12)/2,bb.y+(bb.h-12)/2},ARROWS->lv[ba+(o&&ishot()?2:0)],fcol);}
 		#define hv_tsz(axis) int drag=(wid.thumbid==wid.scrolls++)&&dover(b),\
-		                     n=(x.max-x.min)/x.step, ts=MAX(MIN(axis,16),axis/(1+n)), tp=((x.value-x.min)/MAX(1,(x.max-x.min)))*(axis-ts);
+		                     n=(x.max-x.min)/x.step, ts=MAX(MIN(axis,16),axis/(1+n)), tp=((ov-x.min)/MAX(1,(x.max-x.min)))*(axis-ts);
 		#define hv_tmv(av,as) if(!l){\
 		    if(ev.md&&over(thumb))wid.thumbid=wid.scrolls-1,wid.thumbo=ev.dpos.av-thumb.av,drag=1;\
-		    if(ev.drag&&drag){\
+		    if(ev.drag&&drag&&ishot()){\
 				float capped=MAX(b.av,MIN(b.av+b.as-thumb.as,ev.pos.av-wid.thumbo))-b.av;\
 				thumb.av=capped+b.av,uicursor=cursor_drag,x.value=x.min+capped*((x.max-x.min)/(b.as-ts));\
-			}if(ev.mu&&drag)wid.thumbid=-1;}
-		#define hv_gap(bb,dir) {if(!l&&!drag&&over(bb)){uicursor=cursor_point;if(ev.mu)draw_invert(pal,bb),x.value+=(dir*10*x.step);}}
+			}if(ev.mu&&drag&&ishot())wid.thumbid=-1;}
+		#define hv_gap(bb,dir) {if(!l&&!drag&&over(bb)){uicursor=cursor_point;if(ev.mu&&(ishot()||ev.md))draw_invert(pal,bb),x.value+=(dir*10*x.step);}}
 	}
 	if(x.style==slider_horiz){
 		rect lf={b.x,b.y,16,b.h},rt={b.x+b.w-16,b.y,16,b.h};hv_btn(lf,-1,4);hv_btn(rt,1,5);b=(rect){b.x+16,b.y+1,b.w-32,b.h-2};
@@ -589,8 +596,8 @@ void widget_slider(lv*target,slider x){
 		fcol=x.locked?(x.show==show_invert?32:1):fcol;
 		if(x.show!=show_transparent)draw_rect(b,bcol);draw_box(b,0,sel?13:fcol);
 		b=inset(b,2);draw_textc(b,t->sv,x.font,fcol);if(!l&&over(b))uicursor=cursor_point;
-		float f=(x.max==x.min)?0:((x.value-x.min)/(x.max-x.min))*b.w;draw_invert(pal,(rect){b.x,b.y,f,b.h});
-		if(!l&&dover(b)&&(ev.md||ev.drag)){x.value=x.min+(ev.pos.x-b.x)*((x.max-x.min)/b.w);uicursor=cursor_drag;}
+		float f=(x.max==x.min)?0:((ov-x.min)/(x.max-x.min))*b.w;draw_invert(pal,(rect){b.x,b.y,f,b.h});
+		if(!l&&dover(b)&&(ev.mu||ev.drag)&&(ishot()||(ev.mu&&ev.md))){x.value=x.min+(ev.pos.x-b.x)*((x.max-x.min)/b.w);uicursor=cursor_drag;}
 	}
 	if(x.style==slider_compact){
 		if(x.show==show_transparent){draw_rect((rect){b.x+1,b.y+1,13,b.h-2},bcol),draw_rect((rect){b.x+b.w-14,b.y+1,13,b.h-2},bcol);}
@@ -599,13 +606,16 @@ void widget_slider(lv*target,slider x){
 		draw_rect((rect){tr.x,tr.y+1,tr.w,tr.h-2},ccol),draw_textc(tr,t->sv,x.font,fcol==ccol?bcol:fcol);
 		#define comp_btn(xo,dir,ba,li,en) {\
 			rect bb={b.x+xo,b.y,14,b.h}; int a=en&&!l&&over(bb), o=a&&(ev.mu||ev.drag)&&dover(bb);\
-			if(o&&ev.md)x.value+=(dir*x.step); if(a)uicursor=cursor_point;\
-			draw_icon((pair){bb.x+1,b.y+(b.h-12)/2},ARROWS->lv[ba+(o?2:0)],en?fcol:13);draw_vline(bb.x+li,b.y+1,b.y+b.h-1,sel?13:fcol);}
-		comp_btn(0,-1,4,13,x.min!=x.value);comp_btn(b.w-14,1,5,0,x.max!=x.value);
+			if(o&&ev.mu&&(ishot()||ev.md))x.value+=(dir*x.step); if(a)uicursor=cursor_point;\
+			draw_icon((pair){bb.x+1,b.y+(b.h-12)/2},ARROWS->lv[ba+(o&&ishot()?2:0)],en?fcol:13);draw_vline(bb.x+li,b.y+1,b.y+b.h-1,sel?13:fcol);}
+		comp_btn(0,-1,4,13,x.min!=ov);comp_btn(b.w-14,1,5,0,x.max!=ov);
 	}
-	if(sel&&ev.dir==dir_up)x.value-=x.step;if(sel&&ev.dir==dir_down)x.value+=x.step;
-	if(!x.locked&&in_layer()&&over(frame.clip)&&ev.scroll)x.value+=x.step*ev.scroll; x.value=slider_normalize((fpair){x.min,x.max},x.step,x.value);
-	if(target&&fabs(ov-x.value)>(x.step/2)){msg.target_change=target,msg.arg_change=lmn(x.value);iwrite(target,lmistr("value"),msg.arg_change),mark_dirty();}
+	int imm=0; // immediate, unblockable event
+	if(sel&&ev.dir==dir_up  )x.value-=x.step,imm=1;
+	if(sel&&ev.dir==dir_down)x.value+=x.step,imm=1;
+	if(!x.locked&&in_layer()&&over(frame.clip)&&ev.scroll)x.value+=x.step*ev.scroll;
+	x.value=slider_normalize((fpair){x.min,x.max},x.step,x.value);
+	if(target&&fabs(ov-x.value)>(x.step/2)){msg.target_change=target,msg.arg_change=lmn(x.value),msg.imm_change=imm;}
 	frame.clip=oc;
 	if(!x.locked&&in_widgets())wid.count++;
 }
@@ -619,12 +629,15 @@ void widget_canvas(lv*target,canvas x,lv*image){
 	if(!target||!in_layer())return;
 	if(x.draggable){
 		int sel=ob.sel->c&&ob.sel->lv[0]==target;
-		if     (ev.md&&dover(b))msg.target_click  =target,msg.arg_click  =(pair){b.x,b.y},ob.sel=l_list(target),ob.prev=(pair){ev.pos.x-b.x,ev.pos.y-b.y};
+		if(ev.md&&over(b))msg.request_hot=target;
+		if(ev.md&&ev.mu&&dover(b))msg.target_click=msg.target_release=target, msg.arg_click=msg.arg_release=(pair){b.x,b.y};
+		else if(ev.md&&dover(b))msg.target_click  =target,msg.arg_click  =(pair){b.x,b.y},ob.sel=l_list(target),ob.prev=(pair){ev.pos.x-b.x,ev.pos.y-b.y};
 		else if(ev.mu     &&sel)msg.target_release=target,msg.arg_release=(pair){ev.dpos.x-ob.prev.x,ev.dpos.y-ob.prev.y},ob.sel->c=0;
 		else if(ev.drag   &&sel)msg.target_drag   =target,msg.arg_drag   =(pair){ev.dpos.x-ob.prev.x,ev.dpos.y-ob.prev.y};
 	}else{
-		pair p={(ev.pos.x-b.x)/x.scale,(ev.pos.y-b.y)/x.scale}; int dp=!pair_same(p,msg.lastdrag), im=over(b), ih=msg.target_hot==target;
-		if     (ev.md  &&    im    )msg.target_click  =target,msg.arg_click  =p,msg.lastdrag=p;
+		pair p={(ev.pos.x-b.x)/x.scale,(ev.pos.y-b.y)/x.scale}; int dp=!pair_same(p,msg.lastdrag), im=over(b), ih=ishot();
+		if     (ev.md&&ev.mu&&im   )msg.target_click=msg.target_release=target, msg.arg_click=msg.arg_release=p;
+		else if(ev.md  &&     im   )msg.target_click  =target,msg.arg_click  =p,msg.lastdrag=p,msg.request_hot=target;
 		else if(ev.mu  &&ih        )msg.target_release=target,msg.arg_release=p;
 		else if(ev.drag&&ih&&im&&dp)msg.target_drag   =target,msg.arg_drag   =p,msg.lastdrag=p;
 	}
@@ -640,23 +653,26 @@ rect grid_hcell(grid x,int column,rect cell){
 }
 int widget_grid(lv*target,grid x,grid_val*value){
 	if(x.show==show_none)return 0; lv*hfnt=FONT_BODY; int hsize=x.headers?font_h(hfnt)+5:0; if(x.size.h<=(50+hsize)||x.size.w<16)x.scrollbar=0;
-	lv*fnt=x.font?x.font:FONT_MONO; int os=value->scroll, or=value->row, oc=value->col, files=x.headers==2; if(files||x.size.h<=hsize)x.headers=0;
+	lv*fnt=x.font?x.font:FONT_MONO; int or=value->row, oc=value->col, files=x.headers==2; if(files||x.size.h<=hsize)x.headers=0;
 	int _bg=dgeti(value->table,lmistr("_bg")),_fg=dgeti(value->table,lmistr("_fg")),_hideby=dgeti(value->table,lmistr("_hideby"));
 	lv*pv=NULL,*vp=NULL;if(target!=NULL&&_hideby!=-1)grid_pv(target,&pv,&vp);int nr=pv?pv->c: value->table->n;
+	if(target){value->scroll=ln(ifield(target,"scroll"));}
 	#define grid_cell_at(col,row) (value->table->lv[col]->lv[permuted_row(row)])
 
 	int nc=MIN(256,value->table->c), rh=font_h(fnt)+(x.lines?5:3), fcol=!in_layer()?13:x.show==show_invert?32:1, bcol=x.show==show_invert?1:32;
 	int fk=strlen(x.format); rect b=x.size;
-	int sel=in_layer()&&x.show!=show_none&&wid.active==wid.count;
-	if(in_layer()&&dover(b)&&(ev.md||ev.mu||ev.drag)){if(!sel&&wid.gv)grid_exit(); wid.active=wid.count,sel=1;}
+	int sel=in_layer()&&wid.active==wid.count, osel=sel;
+	if(in_layer()&&dover(b)&&(ev.md||ev.mu||ev.drag)){if(!sel&&wid.gv)grid_exit(); if(ev.md)wid.active=wid.count,sel=1;}
 	if(sel&&in_layer()&&!over(b)&&ev.md){sel=0;wid.active=-1;grid_exit();}
 	if(sel){if(wid.fv)field_exit();wid.ingrid=1,wid.g=x,wid.gv=value,wid.gt=target;}
 	if(x.show!=show_transparent)draw_rect(b,bcol);
-	rect bh={b.x,b.y,b.w,x.headers?font_h(hfnt)+5:0}; int nrd=MIN(nr,((b.h-bh.h+1)/rh)), scrollmax=nr-nrd;
-	rect bb=scrollbar((rect){b.x,b.y+(x.headers?bh.h-1:0),b.w,b.h-(x.headers?bh.h-1:0)},scrollmax,1,nrd,&value->scroll,x.scrollbar,x.show==show_invert);
-	draw_box(x.lines?b:(rect){b.x,bb.y,b.w,b.h-(bb.y-b.y)},0,sel?13:fcol);
+	rect bh={b.x,b.y,b.w,x.headers?font_h(hfnt)+5:0}; int nrd=MIN(nr,((b.h-bh.h+1)/rh)), scrollmax=nr-nrd, os=CLAMP(0,value->scroll,scrollmax);
+	if(target&&os!=value->scroll)iwrite(target,lmistr("scroll"),lmn(os));
+	rect bb=scrollbar((rect){b.x,b.y+(x.headers?bh.h-1:0),b.w,b.h-(x.headers?bh.h-1:0)},scrollmax,1,nrd,&value->scroll,x.scrollbar,x.show==show_invert,ishot());
+	draw_box(x.lines?b:(rect){b.x,bb.y,b.w,b.h-(bb.y-b.y)},0,osel?13:fcol);
 	char*pal=patterns_pal(ifield(deck,"patterns"));
 	if(x.lines)draw_rect(bh,fcol);if(nc<=0)draw_textc(inset(bb,1),"(no data)",hfnt,fcol);
+	if(ev.md&&in_layer()&&dover(b)&&target)msg.request_hot=target;
 
 	int cw[256];for(int z=0;z<nc;z++)cw[z]=z>=x.widths[0]?-1:x.widths[1+z];
 	if(_bg!=-1)cw[_bg]=0;if(_fg!=-1)cw[_fg]=0;if(_hideby!=-1)cw[_hideby]=0;
@@ -670,34 +686,35 @@ int widget_grid(lv*target,grid x,grid_val*value){
 	int clicked=0,rsel=0,hrow=-1,hcol=-1;
 	for(int y=0;y<nrd;y++){
 		if(_bg!=-1){
-			int p=CLAMP(0,ln(grid_cell_at(_bg,y+value->scroll)),255);
+			int p=CLAMP(0,ln(grid_cell_at(_bg,y+os)),255);
 			if(p){rect t=rowb(y);if(y==0)t.y+=1,t.h-=1; draw_rect(t,p);}
 		}
 		int ra=in_layer()&&over(bb)&&over(rowb(y));rect cbox={0};
 		if(ra&&x.bycell){for(int z=0;z<nc;z++){rect cell=grid_cell(x,value,bb,(pair){z,y},cw);if(over(cell))hcol=z,cbox=grid_hcell(x,z,cell);}}
-		if(ra&&(ev.md||ev.drag)){rsel=1,hrow=y+value->scroll;draw_rect(x.bycell?cbox:rowh(y),fcol);}
-		if(ra&&ev.mu)clicked=1,value->row=permuted_row(y+value->scroll),value->col=hcol;
+		if(ra&&(ev.md||ev.drag)&&ishot()){rsel=1,hrow=y+os;draw_rect(x.bycell?cbox:rowh(y),fcol);}
+		if(ra&&ev.mu&&(ishot()||ev.md))clicked=1,value->row=permuted_row(y+os),value->col=hcol;
 		if(ra&&!ev.drag)uicursor=cursor_point;
-	}int rr=display_row(value->row)-value->scroll;
+	}int rr=display_row(value->row)-os;
 	if(!rsel&&rr>=0&&rr<nrd&&(x.bycell?value->col>=0&&value->col<nc:1)){
 		hrow=display_row(value->row),hcol=value->col;
 		if(x.bycell&&value->col>=0){draw_rect(grid_hcell(x,value->col,grid_cell(x,value,bb,(pair){value->col,rr},cw)),fcol);}
 		else{draw_rect(rowh(rr),fcol);}
 	}
+
 	int drawncol=0;for(int z=0,cols=0,cx=0;z<nc&&cx+cw[cols]<=bb.w;z++,cols++){
 		rect hs=(rect){bh.x+4+cx,bh.y+1,cw[cols]-5,bh.h-2};
 		if(hs.w<=0)continue; // suppressed column
 		if(x.headers){
 			int oa=target&&in_layer()&&over(hs)&&((ev.drag||ev.mu)?dover(hs):1)&&!wid.col_drag;
-			int dp=oa&&(ev.md||ev.drag);if(dp)draw_rect(hs,x.lines?bcol:fcol);
+			int dp=oa&&(ev.md||ev.drag)&&ishot();if(dp)draw_rect(hs,x.lines?bcol:fcol);
 			draw_textc(hs,value->table->kv[z]->sv,hfnt,x.lines^dp?bcol:fcol);
 			if(oa&&!ev.drag)uicursor=cursor_point;
 			if(oa&&ev.mu){msg.target_order=target,msg.arg_order=value->table->kv[z];}
 		}
 		if(drawncol&&x.lines)draw_invert(pal,(rect){hs.x-3,b.y+1,1,b.h-2});cx+=cw[cols];drawncol=1;
 		for(int y=0;y<nrd;y++){
-			int ccol=y+value->scroll==hrow&&(x.bycell?cols==hcol :1)?bcol: _fg==-1?fcol: CLAMP(0,ln(grid_cell_at(_fg,y+value->scroll)),255);
-			rect cell={hs.x-3,bb.y+rh*y+1,hs.w+5,rh-1}; lv*v=grid_cell_at(z,y+value->scroll);
+			int ccol=y+os==hrow&&(x.bycell?cols==hcol :1)?bcol: _fg==-1?fcol: CLAMP(0,ln(grid_cell_at(_fg,y+os)),255);
+			rect cell={hs.x-3,bb.y+rh*y+1,hs.w+5,rh-1}; lv*v=grid_cell_at(z,y+os);
 			cf.c=0;format_type_simple(&cf,v,z>=fk?'s':x.format[z]=='L'?'s':x.format[z]);str_term(&cf);
 			rect ib=box_center(cell,image_size(ICONS[0]));pair ip={ib.x,ib.y};
 			rect oc=frame.clip; frame.clip=box_intersect(cell,frame.clip);
@@ -715,20 +732,20 @@ int widget_grid(lv*target,grid x,grid_val*value){
 						if(ev.mu){msg.target_link=target,msg.arg_link=g.arg;break;}
 					}
 				}
-				draw_text_rich_raw(r,ccol,0,alink);
+				draw_text_rich_raw(r,ccol,0,ishot()?alink:NULL);
 			}
 			else{
 				rect r={hs.x+1,bb.y+rh*y,hs.w-2,rh}; // right-align numeric columns:
 				if(z<fk&&strchr("fcCihH",x.format[z])){draw_textr(r,cf.sv,fnt,ccol);}else{draw_text_fit(r,cf.sv,fnt,ccol);}
 			}
 			frame.clip=oc;
-			if(!x.locked&&sel&& ((ev.dclick&&over(cell)) || (ev.action&&x.bycell&&z==value->col&&y+value->scroll==display_row(value->row)))){
-				char f=z<fk?x.format[z]:'s';pair tc=(pair){z,y+value->scroll},tpc=(pair){tc.x,permuted_row(tc.y)};
+			if(!x.locked&&sel&& ((ev.dclick&&over(cell)&&(ishot()||(ev.md&&ev.mu))) || (ev.action&&x.bycell&&z==value->col&&y+os==display_row(value->row)))){
+				char f=z<fk?x.format[z]:'s';pair tc=(pair){z,y+os},tpc=(pair){tc.x,permuted_row(tc.y)};
 				if     (f=='I'||f=='L'||f=='T'){} // no editing allowed
 				else if(f=='B'||f=='b'){grid_edit_cell(tpc,ls(lmn(!lb(v))));} // toggle
 				else{
 					ms.pending_grid_cell_rich=f=='t';
-					wid.pending_grid_edit=1,ms.pending_grid_cell=grid_cell(x,value,bb,(pair){tc.x,tc.y-value->scroll},cw);
+					wid.pending_grid_edit=1,ms.pending_grid_cell=grid_cell(x,value,bb,(pair){tc.x,tc.y-os},cw);
 					ms.pending_grid_cell.y-=1,ms.pending_grid_cell.w+=1,ms.pending_grid_cell.h+=2;
 					ms.cell=tpc;ms.text=(field_val){f=='t'?rtext_cast(v):rtext_cast(lmcstr(cf.sv)),0};
 				}
@@ -741,14 +758,13 @@ int widget_grid(lv*target,grid x,grid_val*value){
 		rect h={cx+cw[z]-1,bh.y,5,bh.h};if(h.x+h.w>b.x+b.w)break;
 		if(over(h))draw_vline(h.x+2,h.y,h.y+h.h,13);
 		if(ev.md&&dover(h)){wid.col_drag=1,wid.col_num=z,wid.col_orig=cw[z];}
-		if(sel&&wid.col_drag&&wid.col_num==z&&ev.drag){
+		if(sel&&wid.col_drag&&wid.col_num==z&&ev.drag&&ishot()){
 			int s=MIN(MAX(10,wid.col_orig+(ev.pos.x-ev.dpos.x)),bb.w-10),i=z;uicursor=cursor_drag;
 			GEN(r,MAX(x.widths[0],i+1))lmn(i==z?s:cw[z]);iwrite(target,lmistr("widths"),r),mark_dirty();
 		}
 	}
-	if(target&&os!=value->scroll)iwrite(target,lmistr("scroll"),lmn(value->scroll)),mark_dirty();
-	if(target&&or!=value->row)iwrite(target,lmistr("row"),lmn(value->row)),mark_dirty();
-	if(target&&oc!=value->col)iwrite(target,lmistr("col"),lmn(value->col)),mark_dirty();
+	if(target&&os!=value->scroll)msg.target_scroll=target,msg.arg_scroll=value->scroll;
+	if(target&&(or!=value->row||oc!=value->col))msg.target_pick=target,msg.arg_pick=(pair){value->col,value->row};
 	if(target&&clicked)msg.target_click=target,msg.arg_click=(pair){0,value->row};
 	if(in_widgets())wid.count++;
 	return files?((clicked&&ev.dclick)||(sel&&ev.action)): clicked;
@@ -797,7 +813,7 @@ void grid_keys(int code){
 	if(!m)return;if(ms.type==modal_prototype_attrs)ms.text.table=ms.name.table=NULL;
 	wid.gv->row=r=MAX(0,MIN(r,npr-1)),wid.gv->col=c=MAX(0,MIN(c,nc-1));if(wid.gt){
 		iwrite(wid.gt,lmistr("row"),lmn(r)),iwrite(wid.gt,lmistr("col"),lmn(c)),mark_dirty();
-		msg.target_click=wid.gt,msg.arg_click=(pair){0,r};
+		msg.target_click=wid.gt,msg.arg_click=(pair){0,r},msg.imm_click=1;
 	}
 	int os=wid.gv->scroll, rs=display_row(r);if(rs-os<0)wid.gv->scroll=rs;if(rs-os>=nrd)wid.gv->scroll=rs-(nrd-1);
 	if(wid.gt&&os!=wid.gv->scroll)iwrite(wid.gt,lmistr("scroll"),lmn(wid.gv->scroll)),mark_dirty();
@@ -820,32 +836,37 @@ rect layout_cursor(int index,lv*font,field f){
 void widget_field(lv*target,field x,field_val*value){
 	if(x.show==show_none)return; if(x.size.h<=50||x.size.w<16)x.scrollbar=0;
 	int l=!in_layer(); lv*fnt=x.font?x.font: x.style==field_code?FONT_MONO: FONT_BODY; rect b=x.size;
-	int fcol=(l&&!x.locked)?13:x.show==show_invert?32:1, bcol=x.show==show_invert?x.pattern:32, os=value->scroll;
+	int fcol=(l&&!x.locked)?13:x.show==show_invert?32:1, bcol=x.show==show_invert?x.pattern:32;
+	if(target){value->scroll=ln(ifield(target,"scroll"));}
 	int tfcol=(l&&!x.locked&&x.pattern==1)?13:x.show==show_invert?32:x.pattern;
 	if(x.show!=show_transparent)draw_rect(box_intersect(b,frame.clip),bcol); if(x.border)draw_box(b,0,fcol);
 	rect bi=inset(b,2);if(x.scrollbar)bi.w-=image_size(ARROWS->lv[0]).x+3;
 	if(!l&&!x.locked&&over(bi)&&(ev.drag?dover(bi):1))uicursor=cursor_ibeam;
 	layout_richtext(deck,value->table,fnt,x.align,bi.w);
 	glyph_box last=layout_last(fnt);int eol=last.c!='\n'?0: last.pos.h;
-	scrollbar(b,MAX(0,(last.pos.y+last.pos.h+eol)-bi.h),10,bi.h,&value->scroll,x.scrollbar,x.show==show_invert);
+	int scrollmax=MAX(0,(last.pos.y+last.pos.h+eol)-bi.h), os=CLAMP(0,value->scroll,scrollmax);
+	if(target&&os!=value->scroll)iwrite(target,lmistr("scroll"),lmn(os));
+	scrollbar(b,scrollmax,10,bi.h,&value->scroll,x.scrollbar,x.show==show_invert,ishot());
 	int sel=!x.locked&&!l&&wid.active==wid.count;
+	if(ev.md&&!l&&dover(b)&&target)msg.request_hot=target;
+
 	// find active link (if any)
-	lv*alink=NULL;if(x.locked&&!sel&&in_layer()&&x.locked&&(ev.md||ev.drag))for(int z=0;z<layout_count;z++){
+	lv*alink=NULL;if(x.locked&&!sel&&in_layer()&&x.locked&&(ev.md||ev.drag)&&ishot())for(int z=0;z<layout_count;z++){
 		glyph_box g=layout[z] ;if(g.pos.w<1)continue; // skip squashed spaces/newlines
-		g.pos.y-=value->scroll;if(g.pos.y+g.pos.h<0||g.pos.y>bi.y+bi.h)continue; g.pos.x+=bi.x, g.pos.y+=bi.y; // coarse clip
+		g.pos.y-=os;if(g.pos.y+g.pos.h<0||g.pos.y>bi.y+bi.h)continue; g.pos.x+=bi.x, g.pos.y+=bi.y; // coarse clip
 		if(lis(g.arg)&&g.arg->c&&dover(g.pos)&&over(g.pos)){alink=g.arg;break;}
 	}
 	if(!x.locked&&!l&&dover(bi)&&(ev.md||ev.mu||ev.drag)){
-		int i=layout_index((pair){ev.pos.x-bi.x,ev.pos.y-bi.y+value->scroll});
+		int i=layout_index((pair){ev.pos.x-bi.x,ev.pos.y-bi.y+os});
 		if(ev.md&&!ev.shift){wid.cursor.x=wid.cursor.y=i;}else{wid.cursor.y=i;}
 		if(ev.dclick){ // double-click to select a word or whitespace span:
 			int a,w=layout_count&&strchr("\n ",layout[MIN(wid.cursor.y,layout_count-1)].c)?1:0;
 			a=wid.cursor.y;while(a>=0&&a<layout_count&&(w^!strchr("\n ",layout[a].c)))a--;wid.cursor.x=a+1;
 			a=wid.cursor.y;while(      a<layout_count&&(w^!strchr("\n ",layout[a].c)))a++;wid.cursor.y=a;
 		}
-		rect c=layout_cursor(wid.cursor.y,fnt,x);c.y-=value->scroll;int ch=MIN(bi.h,c.h);
+		rect c=layout_cursor(wid.cursor.y,fnt,x);c.y-=os;int ch=MIN(bi.h,c.h);
 		if(c.y<0)value->scroll-=4;if(c.y+ch>bi.h)value->scroll+=CLAMP(1,(c.y+ch)-bi.h,4); // drag to scroll!
-		if(!sel&&wid.fv&&!kc.on)field_exit(); wid.active=wid.count,sel=1;
+		if(!sel&&wid.fv&&!kc.on)field_exit(); if(ev.md)wid.active=wid.count,sel=1;
 	}
 	if(sel&&in_layer()&&!over(b)&&ev.md&&!kc.on){sel=0;wid.active=-1;field_exit();}
 	if(sel){if(wid.gv)grid_exit();wid.infield=1,wid.f=x,wid.fv=value,wid.ft=target;keycaps_enter();}
@@ -855,7 +876,7 @@ void widget_field(lv*target,field x,field_val*value){
 	           ((tfcol==1||tfcol==47)&&(bcol==1||bcol==47))?32: tfcol;
 	for(int z=0;z<layout_count;z++){
 		glyph_box g=layout[z] ;if(g.pos.w<1)continue; // skip squashed spaces/newlines
-		g.pos.y-=value->scroll;if(g.pos.y+g.pos.h<0||g.pos.y>bc.y+bc.h)continue; g.pos.x+=bi.x, g.pos.y+=bi.y; // coarse clip
+		g.pos.y-=os;if(g.pos.y+g.pos.h<0||g.pos.y>bc.y+bc.h)continue; g.pos.x+=bi.x, g.pos.y+=bi.y; // coarse clip
 		if(lis(g.arg)&&g.arg->c){
 			draw_hline(g.pos.x,g.pos.x+g.pos.w,g.pos.y+g.pos.h-1,alink==g.arg?fcol:19);
 			int a=x.locked&&in_layer()&&over(g.pos)&&target;if(a&&!ev.drag)uicursor=cursor_point;
@@ -868,10 +889,10 @@ void widget_field(lv*target,field x,field_val*value){
 		else{font_each(g.font,g.c)if(font_gpix(g.font,g.c,b,a)&&inclip(g.pos.x+b,g.pos.y+a))PIX(g.pos.x+b,g.pos.y+a)=csel?bcol:ccol;}
 	}
 	if(sel&&wid.cursor_timer<FIELD_CURSOR_DUTY){
-		rect c=layout_cursor(wid.cursor.y,fnt,x);c.y-=value->scroll;c.y+=bi.y,c.x+=bi.x;
+		rect c=layout_cursor(wid.cursor.y,fnt,x);c.y-=os;c.y+=bi.y,c.x+=bi.x;
 		draw_invert(pal,box_intersect(c,frame.clip));
 	}
-	if(target&&os!=value->scroll)iwrite(target,lmistr("scroll"),lmn(value->scroll)),mark_dirty();
+	if(target&&os!=value->scroll)msg.target_scroll=target,msg.arg_scroll=value->scroll;
 	frame.clip=oc;
 	if(!x.locked&&in_widgets())wid.count++;
 }
@@ -989,22 +1010,38 @@ void field_keys(int code,int shift){
 void widget_contraption(lv*x);// forward def
 void handle_widgets_rec(lv*x,pair offset){
 	EACH(z,x){
-		lv*w=x->lv[z];
-		if(button_is(w)){
-			int v=lb(ifield(w,"value")); button p=unpack_button(w);p.size=rect_add(p.size,offset);
-			if(widget_button(w,p,v)&&p.style==button_check)iwrite(w,lmistr("value"),lmn(!v)),mark_dirty();
+		lv*w=x->lv[z];widget wp=unpack_widget(w);wp.size=rect_add(wp.size,offset);
+		lv*prev_request=msg.request_hot;
+		lv*p=ifield(w,"parent");rect csz=wp.size;if(contraption_is(p))csz=box_intersect(csz,rect_pair(offset,getpair(ifield(p,"size"))));
+		if(over(csz)&&wp.show!=show_none){ // cancel cursors, picking, and events for widgets that are covered by another widget
+			uicursor=cursor_default;if(ev.md)msg.request_hot=NULL;
+			if(button_is(msg.target_click )&&msg.target_hot!=msg.target_click &&!msg.imm_click )msg.target_click =NULL;
+			if(field_is (msg.target_link  )&&msg.target_hot!=msg.target_link                   )msg.target_link  =NULL;
+			if(field_is (msg.target_scroll)&&msg.target_hot!=msg.target_scroll                 )msg.target_scroll=NULL;
+			if(grid_is  (msg.target_link  )&&msg.target_hot!=msg.target_link                   )msg.target_link  =NULL;
+			if(grid_is  (msg.target_scroll)&&msg.target_hot!=msg.target_scroll                 )msg.target_scroll=NULL;
+			if(grid_is  (msg.target_order )&&msg.target_hot!=msg.target_order                  )msg.target_order =NULL;
+			if(grid_is  (msg.target_click )&&msg.target_hot!=msg.target_click &&!msg.imm_click )msg.target_click =NULL;
+			if(grid_is  (msg.target_pick  )&&msg.target_hot!=msg.target_pick                   )msg.target_pick  =NULL;
+			if(grid_is  (msg.target_ccell )&&msg.target_hot!=msg.target_ccell                  )msg.target_ccell =NULL;
+			if(slider_is(msg.target_change)&&msg.target_hot!=msg.target_change&&!msg.imm_change)msg.target_change=NULL;
+			if(canvas_is(msg.target_click )&&msg.target_hot!=msg.target_click)msg.target_click=NULL,msg.target_release=NULL,ob.sel->c=0;
+			if(wid.infield&&ev.md)wid.active=-1,field_exit();
+			if(wid.ingrid &&ev.md)wid.active=-1,grid_exit();
 		}
-		if(slider_is(w)){slider p=unpack_slider(w);p.size=rect_add(p.size,offset),widget_slider(w,p);}
-		if(canvas_is(w)){lv* v=container_image(w,0);canvas p=unpack_canvas(w);p.size=rect_add(p.size,offset);widget_canvas(w,p,v);}
-		if(grid_is(w)){grid_val v={0};grid p=unpack_grid(w,&v);p.size=rect_add(p.size,offset);widget_grid(w,p,&v);if(wid.gt==w)wid.gv_slot=v,wid.gv=&wid.gv_slot;}
+		if(button_is(w)){button p=unpack_button(w);p.size=wp.size;widget_button(w,p,lb(ifield(w,"value")));}
+		if(slider_is(w)){slider p=unpack_slider(w);p.size=wp.size,widget_slider(w,p);}
+		if(canvas_is(w)){lv* v=container_image(w,0);canvas p=unpack_canvas(w);p.size=wp.size;widget_canvas(w,p,v);}
+		if(grid_is(w)){grid_val v={0};grid p=unpack_grid(w,&v);p.size=wp.size;widget_grid(w,p,&v);if(wid.gt==w)wid.gv_slot=v,wid.gv=&wid.gv_slot;}
 		if(field_is(w)){
 			if(wid.ft==w){widget_field(w,wid.f,wid.fv);}
 			else{
-				field_val v={0};field p=unpack_field(w,&v);p.size=rect_add(p.size,offset);widget_field(w,p,&v);
+				field_val v={0};field p=unpack_field(w,&v);p.size=wp.size;widget_field(w,p,&v);
 				if(wid.ft==w)wid.fv_slot=v,wid.fv=&wid.fv_slot;
 			}
 		}
 		if(contraption_is(w))widget_contraption(w);
+		if(!over(csz)&&msg.request_hot==w)msg.request_hot=prev_request; // don't allow widgets outside contraption boundaries to steal hot status!
 	}
 }
 void widget_contraption(lv*x){
@@ -1015,9 +1052,20 @@ void widget_contraption(lv*x){
 	handle_widgets_rec(ivalue(x,"widgets"),(pair){b.x,b.y});frame.clip=oc;
 }
 void handle_widgets(lv*x,pair offset){
+	msg.request_hot=NULL;
 	handle_widgets_rec(x,offset);
-	if(canvas_is(msg.target_click)&&ev.md){msg.target_hot=msg.target_click;}
+	if(msg.request_hot)msg.target_hot=msg.request_hot;
 	if(ev.mu)msg.target_hot=NULL;
+	msg.request_hot=NULL;
+	if(button_is(msg.target_click)&&matchr(lmistr("check"),ifield(msg.target_click,"style")))iwrite(msg.target_click,lmistr("value"),l_not(ifield(msg.target_click,"value"))),mark_dirty();
+	if(slider_is(msg.target_change))iwrite(msg.target_change,lmistr("value"),msg.arg_change),mark_dirty();
+	if(field_is(msg.target_scroll))iwrite(msg.target_scroll,lmistr("scroll"),lmn(msg.arg_scroll)),mark_dirty();
+	if(grid_is (msg.target_scroll))iwrite(msg.target_scroll,lmistr("scroll"),lmn(msg.arg_scroll)),mark_dirty();
+	if(grid_is (msg.target_pick))iwrite(msg.target_pick,lmistr("col"),lmn(msg.arg_pick.x)),iwrite(msg.target_pick,lmistr("row"),lmn(msg.arg_pick.y)),mark_dirty();
+	msg.target_scroll=NULL;
+	msg.target_pick=NULL;
+	msg.imm_click=0;
+	msg.imm_change=0;
 }
 
 int  ui_button  (rect r,char*label,int enable          ){return widget_button(NULL,(button){label,r,FONT_MENU,32,button_round,show_solid,!enable,0},0);}
@@ -1038,7 +1086,7 @@ void attr_push(attr_item x){grower(attrs,attr_item);attrs[attrs_count++]=x;}
 void widget_attributes(rect b){
 	draw_box(b,0,1);
 	int h=5,lw=0;for(int z=0;z<attrs_count;z++){h+=attrs[z].height+5;if(attrs[z].type!=attr_bool&&attrs[z].type!=attr_note)lw=MAX(lw,font_textsize(FONT_MENU,attrs[z].label).x);}
-	rect bi=scrollbar(b,MAX(0,h-b.h),10,b.h,&attrs_scroll,1,0);bi.y+=1;rect oc=frame.clip;frame.clip=bi;lw=MIN(lw+10,bi.w*.6);
+	rect bi=scrollbar(b,MAX(0,h-b.h),10,b.h,&attrs_scroll,1,0,1);bi.y+=1;rect oc=frame.clip;frame.clip=bi;lw=MIN(lw+10,bi.w*.6);
 	pair bp=ev.pos,bd=ev.dpos;int bs=ev.scroll;ev.scroll=0;if(!over(bi))ev.pos=(pair){-1,-1};if(!dover(bi))ev.dpos=(pair){-1,-1};
 	int y=5;for(int z=0;z<attrs_count;z++){
 		rect lb={bi.x+5,bi.y+y-attrs_scroll,lw,attrs[z].height}, wb={lb.x+lb.w+5,lb.y,(bi.w-15)-lb.w,lb.h};y+=lb.h+5;
@@ -1143,7 +1191,7 @@ void listener(rect r){
 	char*pal=patterns_pal(ifield(deck,"patterns"));
 	draw_shadow(bsize,1,32,1),ui_codeedit(esize,1,&ms.text);
 	if(h){
-		rect b=scrollbar(tsize,MAX(0,th-LISTEN_H),10,tsize.h,&li.scroll,h>=LISTEN_H,0);
+		rect b=scrollbar(tsize,MAX(0,th-LISTEN_H),10,tsize.h,&li.scroll,h>=LISTEN_H,0,1);
 		int cy=0;EACH(z,li.hist){
 			lv*l=li.hist->lv[z]->lv[0],*t=li.hist->lv[z]->lv[1]; pair s=buff_size(l); rect lb={b.x,b.y+cy-li.scroll,s.x,s.y};
 			buffer_paste(lb,b,l,frame.buffer,0);cy+=s.y+5;
@@ -1676,7 +1724,7 @@ void modals(void){
 		rect gsize={b.x,b.y+15,b.w,b.h-20-20};
 		lv*cards=ifield(deck,"cards"),*curr=ifield(deck,"card");
 		int slot=30, m=0, props=0, gutter=-1, ch=slot*cards->c; draw_box(gsize,0,1);
-		rect bb=scrollbar(gsize,MAX(0,ch-(gsize.h-2)),10,gsize.h,&ms.grid.scroll,ch>=gsize.h,0); bb.y++;
+		rect bb=scrollbar(gsize,MAX(0,ch-(gsize.h-2)),10,gsize.h,&ms.grid.scroll,ch>=gsize.h,0,1); bb.y++;
 		rect oc=frame.clip;frame.clip=bb;char temp[4096];EACH(z,cards){
 			rect c={bb.x,bb.y+(z*slot)-ms.grid.scroll,bb.w,slot}; lv*card=cards->lv[z];
 			if(c.y>bb.y+bb.h||c.y+c.h<bb.y)continue; rect cb=box_intersect(c,bb); // coarse clip
@@ -1721,7 +1769,7 @@ void modals(void){
 		draw_textc((rect){b.x,b.y-5,b.w,20},"Widget Order",FONT_MENU,1);
 		rect gsize={b.x,b.y+15,b.w,b.h-20-20};
 		int slot=16, m=ms.grid.col==-99?-1:0, props=0, gutter=-1, ch=slot*wids->c;  draw_box(gsize,0,1);
-		rect bb=scrollbar(gsize,MAX(0,ch-(gsize.h-2)),10,gsize.h,&ms.grid.scroll,ch>=gsize.h,0); bb.y++;
+		rect bb=scrollbar(gsize,MAX(0,ch-(gsize.h-2)),10,gsize.h,&ms.grid.scroll,ch>=gsize.h,0,1); bb.y++;
 		rect oc=frame.clip;frame.clip=bb;EACH(z,wids){
 			rect c={bb.x,bb.y+(z*slot)-ms.grid.scroll,bb.w,slot}; lv*wid=wids->lv[z];
 			if(c.y>bb.y+bb.h||c.y+c.h<bb.y)continue; rect cb=box_intersect(c,bb); // coarse clip

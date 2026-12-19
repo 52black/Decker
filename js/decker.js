@@ -2684,7 +2684,8 @@ bg_tools=_=>{
 	if     (!dr.fatbits&&ev.mu&&ev.alt){dr.fatbits=1,center_fatbits(ev.pos),bg_cancel();return}
 	else if( dr.fatbits&&ev.mu&&ev.alt){dr.fatbits=0,bg_cancel();return}if(ev.alt)return
 	if(ev.md)pointer.prev=ev.pos
-	if(!dover(con_view_dim()))ev.md=ev.mu=ev.drag=0
+	if(!menus_hidden()&&ev.odpos.y<menu_height())ev.md=ev.mu=ev.drag=0
+	if(!dover(con_view_dim())                   )ev.md=ev.mu=ev.drag=0
 	if(ev.mdown){dr.pattern=ln(iwrite(con_image(),lmpair(ev.pos)))} // pipette
 	if(dr.tool=='pencil'||dr.tool=='line'||dr.tool=='rect'||dr.tool=='fillrect'||dr.tool=='ellipse'||dr.tool=='fillellipse'){
 		let clear=0;if(!dr.scratch)bg_scratch()
@@ -3848,7 +3849,7 @@ tick=_=>{
 		draw_textr(b,ls(ifield(con(),'name')),FONT_BODY,1)
 		if(ms.type==null){
 			if(over(b))uicursor=cursor.point
-			if(ev.mu&&over(b)&&dover(b))modal_enter(card_is(con())?'card_props':'prototype_props')
+			if(pointer.up&&over(b)&&dover(b))modal_enter(card_is(con())?'card_props':'prototype_props')
 		}
 	}
 	if(desired_cursor&&uimode=='interact'&&ms.type==null)uicursor=cursor_names[desired_cursor]

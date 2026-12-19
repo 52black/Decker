@@ -2863,7 +2863,8 @@ void bg_tools(void){
 	if     (!dr.fatbits&&ev.mu&&ev.alt){dr.fatbits=1;center_fatbits(ev.pos);bg_cancel();return;}
 	else if( dr.fatbits&&ev.mu&&ev.alt){dr.fatbits=0;bg_cancel();return;}if(ev.alt)return;
 	if(ev.md)pointer_prev=ev.pos;
-	if(!dover(con_view_dim()))ev.md=ev.mu=ev.drag=0;
+	if(!menus_hidden()&&ev.odpos.y<menu_height())ev.md=ev.mu=ev.drag=0;
+	if(!dover(con_view_dim())                   )ev.md=ev.mu=ev.drag=0;
 	if(ev.mdown){dr.pattern=ln(iwrite(con_image(),lmpair(ev.pos),NULL));} // pipette
 	if(dr.tool==tool_pencil||dr.tool==tool_line||dr.tool==tool_rect||dr.tool==tool_fillrect||dr.tool==tool_ellipse||dr.tool==tool_fillellipse){
 		int clear=0;if(!dr.scratch)bg_scratch();
@@ -4442,7 +4443,7 @@ void tick(lv*env){
 		draw_textr(b,ls(ifield(con(),"name"))->sv,FONT_BODY,1);
 		if(ms.type==modal_none){
 			if(over(b))uicursor=cursor_point;
-			if(ev.mu&&over(b)&&dover(b))modal_enter(card_is(con())?modal_card_props:modal_prototype_props);
+			if(ev_stash.mu&&over(b)&&dover(b))modal_enter(card_is(con())?modal_card_props:modal_prototype_props);
 		}
 	}
 	if(ui_container&&ivalue(ui_container,"dead"))ui_container=NULL;

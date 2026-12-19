@@ -1047,7 +1047,7 @@ field_sel_lines=_=>{
 	let a=min(wid.cursor.x,wid.cursor.y),b=max(wid.cursor.x,wid.cursor.y),l=field_showcursor()
 	while(a                &&l.layout[a-1].char!='\n')a--
 	while(b<l.layout.length&&l.layout[b  ].char!='\n')b++
-	return {layout:l,sel:rect(a,b)}
+	return {layout:l,sel:rect(a,min(b,l.layout.length))}
 }
 field_comment=_=>{
 	const s=field_sel_lines(), p=s.sel, layout=s.layout.layout; let ac=1,z=p.x;while(z<p.y){

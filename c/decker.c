@@ -931,7 +931,7 @@ pair field_sel_lines(void){
 	int a=MIN(wid.cursor.x,wid.cursor.y),b=MAX(wid.cursor.x,wid.cursor.y);field_showcursor();
 	while(a             &&layout[a-1].c!='\n')a--;
 	while(b<layout_count&&layout[b]  .c!='\n')b++;
-	return (pair){a,b};
+	return (pair){a,MIN(b,layout_count)};
 }
 void field_comment(void){
 	pair p=field_sel_lines();int ac=1,z=p.x;while(z<p.y){

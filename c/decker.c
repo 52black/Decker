@@ -555,7 +555,7 @@ int widget_button(lv*target,button x,int value){
 		if(cl&&x.show!=show_transparent)draw_invert(pal,ar);
 	}
 	if(target&&cr&&(cs||shh||ishot()||(ev.mu&&ev.md)))msg.target_click=target,msg.imm_click=cs||shh;
-	if(!x.locked&&in_widgets())wid.count++;
+	if(!x.locked&&in_widgets()&&x.style!=button_invisible)wid.count++;
 	return cr;
 }
 void widget_slider(lv*target,slider x){

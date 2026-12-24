@@ -688,7 +688,7 @@ widget_button=(target,x,value,func)=>{
 	}
 	if(x.style=='invisible'){draw_text_align(inset(b,3),x.text,font,fcol,ALIGN.center,!so?0: fcol==1?32:1);if(cl&&x.show!='transparent')draw_invert(pal,ar)}
 	if(target&&cr&&(cs||shh||ishot(target)||(ev.mu&&ev.md)))msg.target_click=target,msg.imm_click=cs||shh
-	if(!x.locked&&in_widgets())wid.count++
+	if(!x.locked&&in_widgets()&&x.style!='invisible')wid.count++
 	return cr
 }
 
